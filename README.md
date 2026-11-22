@@ -2,6 +2,8 @@
 
 **Personal Expense Management & Statement System**
 
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Sahaj-0108/my-expense-tracker)
+
 A fully working personal finance web application with integrated SQLite database, user authentication (Login/Register/Demo mode), interactive Chart.js donut analytics, date/month navigation, transaction statements, category management, and CSV export.
 
 ---
