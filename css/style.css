@@ -533,6 +533,20 @@ body {
   color: var(--net-text);
 }
 
+.metric-card.net.negative {
+  background-color: #fff1f2;
+  border-color: #fecdd3;
+}
+
+.metric-card.net.negative .metric-icon-box {
+  background: #f43f5e;
+  box-shadow: 0 4px 12px rgba(244, 63, 94, 0.28);
+}
+
+.metric-card.net .metric-amount.negative {
+  color: #e11d48;
+}
+
 .metric-sublabel {
   font-size: 12px;
   color: var(--text-muted);
@@ -961,6 +975,15 @@ body {
 .tx-balance {
   font-weight: 600;
   color: #475569;
+}
+
+.tx-balance.negative {
+  color: #dc2626 !important;
+  font-weight: 700;
+}
+
+.account-pill b.negative {
+  color: #dc2626 !important;
 }
 
 .tx-row-actions {

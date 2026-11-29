@@ -1014,8 +1014,12 @@ def export_pdf():
     story.append(Spacer(1, 10))
     
     def fmt_amt(val):
-        return f"{currency} {val:,.2f}"
+        v = float(val or 0)
+        if v < 0:
+            return f"-{currency} {abs(v):,.2f}"
+        return f"{currency} {v:,.2f}"
         
+    close_color = '#be123c' if close_total < 0 else '#4338ca'
     # 3. 4 Executive Summary Cards with WALLET & BANK BREAKDOWN for Opening & Closing!
     summary_data = [
         [
@@ -1028,7 +1032,7 @@ def export_pdf():
             Paragraph(f"<font color='#334155'>{fmt_amt(open_total)}</font>", card_val_style),
             Paragraph(f"<font color='#047857'>{fmt_amt(cr_total)}</font>", card_val_style),
             Paragraph(f"<font color='#be123c'>{fmt_amt(dr_total)}</font>", card_val_style),
-            Paragraph(f"<font color='#4338ca'>{fmt_amt(close_total)}</font>", card_val_style),
+            Paragraph(f"<font color='{close_color}'>{fmt_amt(close_total)}</font>", card_val_style),
         ],
         [
             Paragraph(f"👛 Wallet: <b>{fmt_amt(open_wallet)}</b><br/>🏦 Bank: <b>{fmt_amt(open_bank)}</b>", card_breakdown_style),
@@ -1158,7 +1162,7 @@ def export_pdf():
                 Paragraph(acct_display, cell_style),
                 Paragraph(r["payment_method"], cell_style),
                 amt_p,
-                Paragraph(fmt_amt(running_balance), cell_num_style)
+                Paragraph(f"<font color=\"{'#be123c' if running_balance < 0 else '#334155'}\">{fmt_amt(running_balance)}</font>", cell_num_style)
             ])
             
     # Widths sum = 62 + 138 + 85 + 55 + 55 + 65 + 63 = 523 (matches A4 printable width: 595 - 72 = 523)

@@ -153,14 +153,16 @@ async function loadDashboard() {
   ]);
 }
 
-// Format Currency
+// Format Currency (supports negative balances with clear sign and formatting)
 function formatAmount(val) {
   const curr = (currentUser && currentUser.currency) ? currentUser.currency : "₹";
-  const num = Math.abs(val || 0).toLocaleString("en-IN", {
+  const numVal = parseFloat(val) || 0;
+  const isNegative = numVal < 0;
+  const num = Math.abs(numVal).toLocaleString("en-IN", {
     minimumFractionDigits: 0,
     maximumFractionDigits: 0
   });
-  return `${curr} ${num}`;
+  return isNegative ? `- ${curr} ${num}` : `${curr} ${num}`;
 }
 
 // Format Date for display
@@ -237,13 +239,28 @@ async function fetchSummary() {
   document.getElementById("total-debit-display").textContent = formatAmount(data.total_debit);
   document.getElementById("spent-sublabel").textContent = `Spent: ${formatAmount(data.total_debit)}`;
   
-  document.getElementById("net-balance-display").textContent = formatAmount(data.net_balance);
+  const netEl = document.getElementById("net-balance-display");
+  const netCard = document.querySelector(".metric-card.net");
+  const isNetNegative = Number(data.net_balance) < 0;
+  if (netEl) {
+    netEl.textContent = formatAmount(data.net_balance);
+    netEl.classList.toggle("negative", isNetNegative);
+  }
+  if (netCard) {
+    netCard.classList.toggle("negative", isNetNegative);
+  }
 
-  // Sub-balances for Wallet and Bank
+  // Sub-balances for Wallet and Bank (indicate negative if any balance is below 0)
   const subWallet = document.getElementById("sub-wallet-balance");
   const subBank = document.getElementById("sub-bank-balance");
-  if (subWallet) subWallet.textContent = formatAmount(data.wallet_balance);
-  if (subBank) subBank.textContent = formatAmount(data.bank_balance);
+  if (subWallet) {
+    subWallet.textContent = formatAmount(data.wallet_balance);
+    subWallet.classList.toggle("negative", Number(data.wallet_balance) < 0);
+  }
+  if (subBank) {
+    subBank.textContent = formatAmount(data.bank_balance);
+    subBank.classList.toggle("negative", Number(data.bank_balance) < 0);
+  }
 
   // 4. Donut Total Spent
   document.getElementById("donut-total-spent").textContent = formatAmount(data.total_debit);
@@ -556,10 +573,10 @@ function renderTransactionsTable(transactions) {
       </td>
       <td>
         <span class="tx-amount ${amountClass}">
-          ${amountSign}${formatAmount(tx.amount)}
+          ${amountSign}${formatAmount(Math.abs(tx.amount))}
         </span>
       </td>
-      <td class="tx-balance">${formatAmount(tx.balance_after)}</td>
+      <td class="tx-balance ${Number(tx.balance_after) < 0 ? 'negative' : ''}">${formatAmount(tx.balance_after)}</td>
       <td>
         <div class="tx-row-actions">
           <button class="icon-action-btn" title="Edit" onclick="editTransaction(${JSON.stringify(tx).replace(/"/g, '&quot;')})">
@@ -1116,6 +1133,14 @@ function generateClientPdfView(start, end) {
   });
 
   const curr = currentUser.currency || "₹";
+  const fmtP = v => {
+    const n = Number(v) || 0;
+    return n < 0 ? `- ${curr} ${Math.abs(n).toLocaleString()}` : `${curr} ${n.toLocaleString()}`;
+  };
+  const closeTot = openWallet + openBank + (crWallet + crBank) - (drWallet + drBank);
+  const closeWal = openWallet + crWallet - drWallet;
+  const closeBnk = openBank + crBank - drBank;
+
   const w = window.open("", "_blank");
   w.document.write(`
     <html>
@@ -1147,23 +1172,23 @@ function generateClientPdfView(start, end) {
         <div class="cards">
           <div class="card">
             <div class="card-title">OPENING BALANCE</div>
-            <div class="card-val">${curr} ${(openWallet + openBank).toLocaleString()}</div>
-            <div class="card-sub">👛 ${curr} ${openWallet.toLocaleString()}<br>🏦 ${curr} ${openBank.toLocaleString()}</div>
+            <div class="card-val">${fmtP(openWallet + openBank)}</div>
+            <div class="card-sub">👛 ${fmtP(openWallet)}<br>🏦 ${fmtP(openBank)}</div>
           </div>
           <div class="card">
             <div class="card-title" style="color:#059669;">TOTAL CREDIT (+)</div>
             <div class="card-val" style="color:#059669;">+${curr} ${(crWallet + crBank).toLocaleString()}</div>
-            <div class="card-sub">👛 ${curr} ${crWallet.toLocaleString()}<br>🏦 ${curr} ${crBank.toLocaleString()}</div>
+            <div class="card-sub">👛 +${curr} ${crWallet.toLocaleString()}<br>🏦 +${curr} ${crBank.toLocaleString()}</div>
           </div>
           <div class="card">
             <div class="card-title" style="color:#dc2626;">TOTAL DEBIT (−)</div>
             <div class="card-val" style="color:#dc2626;">−${curr} ${(drWallet + drBank).toLocaleString()}</div>
-            <div class="card-sub">👛 ${curr} ${drWallet.toLocaleString()}<br>🏦 ${curr} ${drBank.toLocaleString()}</div>
+            <div class="card-sub">👛 −${curr} ${drWallet.toLocaleString()}<br>🏦 −${curr} ${drBank.toLocaleString()}</div>
           </div>
-          <div class="card">
-            <div class="card-title" style="color:#4f3ee0;">CLOSING BALANCE</div>
-            <div class="card-val" style="color:#4f3ee0;">${curr} ${(openWallet + openBank + (crWallet + crBank) - (drWallet + drBank)).toLocaleString()}</div>
-            <div class="card-sub">👛 ${curr} ${(openWallet + crWallet - drWallet).toLocaleString()}<br>🏦 ${curr} ${(openBank + crBank - drBank).toLocaleString()}</div>
+          <div class="card" style="${closeTot < 0 ? 'background:#fff1f2; border-color:#fecdd3;' : ''}">
+            <div class="card-title" style="color:${closeTot < 0 ? '#e11d48' : '#4f3ee0'};">CLOSING BALANCE</div>
+            <div class="card-val" style="color:${closeTot < 0 ? '#e11d48' : '#4f3ee0'};">${fmtP(closeTot)}</div>
+            <div class="card-sub">👛 ${fmtP(closeWal)}<br>🏦 ${fmtP(closeBnk)}</div>
           </div>
         </div>
         <table>
