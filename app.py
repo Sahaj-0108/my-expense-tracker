@@ -1172,10 +1172,15 @@ def export_pdf():
             acct = r["account_type"] if "account_type" in r.keys() else "Bank"
             acct_display = f"👛 {acct}" if acct == "Wallet" else f"🏦 {acct}"
             
+            cat_name = r["category"]
+            desc_text = r["description"]
+            notes_str = f"<br/><font color='#64748b' size='7'><i>Note: {r['notes']}</i></font>" if (r.get("notes") and str(r.get("notes")).strip()) else ""
+            desc_with_cat = f"<b>{desc_text}</b><br/><font color='#5c4ce6' size='7.5'>Category: {cat_name}</font>{notes_str}"
+            
             tx_table_data.append([
                 Paragraph(d_fmt, cell_style),
-                Paragraph(r["description"], cell_bold_style),
-                Paragraph(r["category"], cell_style),
+                Paragraph(desc_with_cat, cell_bold_style),
+                Paragraph(cat_name, cell_style),
                 Paragraph(acct_display, cell_style),
                 Paragraph(r["payment_method"], cell_style),
                 amt_p,

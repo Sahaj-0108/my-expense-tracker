@@ -1,0 +1,710 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My Expense Tracker - Personal Expense Management</title>
+  <link rel="stylesheet" href="css/style.css">
+  <!-- Chart.js for Donut Chart -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+
+<div class="app-container">
+
+  <!-- LEFT SIDEBAR -->
+  <aside class="sidebar">
+    <div class="brand-section">
+      <div class="brand-icon">
+        <!-- Modern Wallet Icon -->
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2" y="5" width="20" height="15" rx="3" fill="#ffffff" fill-opacity="0.12"/>
+          <path d="M2 9h20M16 14h3" stroke="#ffffff" stroke-width="2.2"/>
+          <circle cx="17.5" cy="14" r="1" fill="#ffffff"/>
+        </svg>
+      </div>
+      <div class="brand-name">My Expense<br>Tracker</div>
+    </div>
+
+    <!-- Navigation Menu -->
+    <ul class="nav-menu">
+      <li class="nav-item">
+        <a class="nav-link active" id="nav-dashboard" onclick="switchView('dashboard')">
+          <span class="nav-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+              <polyline points="9 22 9 12 15 12 15 22"/>
+            </svg>
+          </span>
+          Dashboard
+        </a>
+      </li>
+      <li class="nav-item">
+        <a class="nav-link" id="nav-add-expense" onclick="openAddTransactionModal('debit')">
+          <span class="nav-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="10"/>
+              <line x1="12" y1="8" x2="12" y2="16"/>
+              <line x1="8" y1="12" x2="16" y2="12"/>
+            </svg>
+          </span>
+          Add Expense
+        </a>
+      </li>
+      <li class="nav-item">
+        <a class="nav-link" id="nav-add-income" onclick="openAddTransactionModal('credit')">
+          <span class="nav-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="10"/>
+              <polyline points="16 12 12 8 8 12"/>
+              <line x1="12" y1="16" x2="12" y2="8"/>
+            </svg>
+          </span>
+          Add Income
+        </a>
+      </li>
+      <li class="nav-item">
+        <a class="nav-link" id="nav-statements" onclick="openExportPdfModal()">
+          <span class="nav-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+              <polyline points="14 2 14 8 20 8"/>
+              <line x1="16" y1="13" x2="8" y2="13"/>
+              <line x1="16" y1="17" x2="8" y2="17"/>
+              <polyline points="10 9 9 9 8 9"/>
+            </svg>
+          </span>
+          Statements
+        </a>
+      </li>
+      <li class="nav-item">
+        <a class="nav-link" id="nav-categories" onclick="openCategoriesModal()">
+          <span class="nav-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="3" width="7" height="7"/>
+              <rect x="14" y="3" width="7" height="7"/>
+              <rect x="14" y="14" width="7" height="7"/>
+              <rect x="3" y="14" width="7" height="7"/>
+            </svg>
+          </span>
+          Categories
+        </a>
+      </li>
+      <li class="nav-item">
+        <a class="nav-link" id="nav-settings" onclick="openSettingsModal()">
+          <span class="nav-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="3"/>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+            </svg>
+          </span>
+          Settings
+        </a>
+      </li>
+    </ul>
+
+    <!-- Bottom Promo Card -->
+    <div class="sidebar-promo">
+      <div class="promo-icon-box">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="10"/>
+          <circle cx="12" cy="12" r="6"/>
+          <circle cx="12" cy="12" r="2"/>
+        </svg>
+      </div>
+      <div class="promo-title">Plan Better.</div>
+      <div class="promo-sub">Spend Smarter.</div>
+    </div>
+
+    <!-- User Profile Badge & Dropdown -->
+    <div class="user-profile-section">
+      <div class="user-card" id="user-card-btn" onclick="toggleProfileDropdown()">
+        <div class="user-avatar" id="sidebar-user-avatar">S</div>
+        <div class="user-name-box">
+          <div class="user-name" id="sidebar-user-name">Sahaj Bhimani</div>
+        </div>
+        <div class="user-chevron">▼</div>
+      </div>
+
+      <!-- Dropdown -->
+      <div class="profile-dropdown" id="profile-dropdown">
+        <button class="dropdown-item" onclick="openSettingsModal()">
+          <span>⚙️</span> Edit Profile
+        </button>
+        <button class="dropdown-item" onclick="resetSampleData()">
+          <span>🔄</span> Reset Demo Data
+        </button>
+        <button class="dropdown-item logout" onclick="handleLogout()">
+          <span>🚪</span> Logout
+        </button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- MAIN DASHBOARD CONTENT -->
+  <main class="main-content">
+    
+    <!-- Top Header -->
+    <header class="dashboard-header">
+      <div class="header-left">
+        <div class="header-chart-icon">
+          <!-- 3-bar icon -->
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+            <rect x="3" y="11" width="4" height="10" rx="1.5"/>
+            <rect x="10" y="4" width="4" height="17" rx="1.5"/>
+            <rect x="17" y="8" width="4" height="13" rx="1.5"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="header-title">My Expense Statement</h1>
+          <p class="header-subtitle">Track your spending, manage your money!</p>
+        </div>
+      </div>
+
+      <!-- Month Selector dropdown button -->
+      <button class="month-dropdown-btn" onclick="openMonthPicker()">
+        <span>📅</span>
+        <span id="header-month-label">August 2026</span>
+        <span>⌵</span>
+      </button>
+    </header>
+
+    <!-- Month Navigation Bar (Pills Carousel) -->
+    <section class="month-pills-bar">
+      <button class="month-nav-arrow" onclick="shiftMonth(-1)">‹</button>
+      <div class="pills-track" id="month-pills-track">
+        <!-- Rendered dynamically e.g. Jun 2026, Jul 2026, Aug 2026, Sep 2026, Oct 2026 -->
+      </div>
+      <button class="month-nav-arrow" onclick="shiftMonth(1)">›</button>
+    </section>
+
+    <!-- Top 3 Metrics Cards -->
+    <section class="metrics-row">
+      <!-- Total Credit -->
+      <div class="metric-card credit">
+        <div class="metric-icon-box">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="2" y="5" width="20" height="14" rx="2"/>
+            <line x1="2" y1="10" x2="22" y2="10"/>
+            <circle cx="17" cy="14" r="1.5" fill="currentColor"/>
+          </svg>
+        </div>
+        <div class="metric-info">
+          <span class="metric-label">Total Credit (This Month)</span>
+          <span class="metric-amount" id="total-credit-display">₹ 28,500</span>
+          <span class="metric-sublabel" id="income-sublabel">Income: ₹ 28,500</span>
+        </div>
+      </div>
+
+      <!-- Total Debit -->
+      <div class="metric-card debit">
+        <div class="metric-icon-box">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="2" y="5" width="20" height="14" rx="2"/>
+            <line x1="2" y1="10" x2="22" y2="10"/>
+            <circle cx="17" cy="14" r="1.5" fill="currentColor"/>
+          </svg>
+        </div>
+        <div class="metric-info">
+          <span class="metric-label">Total Debit (This Month)</span>
+          <span class="metric-amount" id="total-debit-display">₹ 16,450</span>
+          <span class="metric-sublabel" id="spent-sublabel">Spent: ₹ 16,450</span>
+        </div>
+      </div>
+
+      <!-- Net Balance -->
+      <div class="metric-card net">
+        <div class="metric-icon-box">
+          <!-- Balance Scale Icon -->
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 3v18M6 8l6-3 6 3M6 8l-3 6h6l-3-6zm12 0l-3 6h6l-3-6z"/>
+          </svg>
+        </div>
+        <div class="metric-info">
+          <span class="metric-label">Net Balance (This Month)</span>
+          <span class="metric-amount" id="net-balance-display">₹ 0</span>
+          <div class="account-sub-pills">
+            <span class="account-pill wallet">👛 Wallet: <b id="sub-wallet-balance">₹ 0</b></span>
+            <span class="account-pill bank">🏦 Bank: <b id="sub-bank-balance">₹ 0</b></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Middle Row: Expense by Category + Selected Date Summary -->
+    <section class="middle-row">
+      
+      <!-- Expense by Category Panel -->
+      <div class="dashboard-panel">
+        <div class="panel-header">
+          <div class="panel-header-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M21.21 15.89A10 10 0 1 1 8 2.83"/>
+              <path d="M22 12A10 10 0 0 0 12 2v10z"/>
+            </svg>
+          </div>
+          <h3>Expense by Category</h3>
+        </div>
+
+        <div class="category-content-box">
+          <!-- Donut chart -->
+          <div class="chart-wrapper">
+            <canvas id="categoryDonutChart"></canvas>
+            <div class="donut-inner-text">
+              <div class="donut-amount" id="donut-total-spent">₹ 16,450</div>
+              <div class="donut-label">Total Spent</div>
+            </div>
+          </div>
+
+          <!-- Category Legend List -->
+          <div class="category-legend-list" id="category-legend-list">
+            <!-- Dynamically populated -->
+          </div>
+        </div>
+      </div>
+
+      <!-- Selected Date Summary Panel -->
+      <div class="dashboard-panel">
+        <div class="panel-header">
+          <div class="panel-header-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
+              <line x1="16" y1="2" x2="16" y2="6"/>
+              <line x1="8" y1="2" x2="8" y2="6"/>
+              <line x1="3" y1="10" x2="21" y2="10"/>
+            </svg>
+          </div>
+          <h3>Selected Date Summary</h3>
+        </div>
+
+        <div class="selected-date-box">
+          <!-- Date Pill Button (allows picking any date) -->
+          <div class="date-pill-display" onclick="document.getElementById('date-picker-hidden').showPicker()">
+            <span>📅</span>
+            <span id="selected-date-label">21 Aug 2026</span>
+            <input type="date" id="date-picker-hidden" style="position: absolute; opacity: 0; pointer-events: none;" onchange="handleDateSelect(this.value)">
+          </div>
+
+          <!-- Daily Credit and Debit Cards -->
+          <div class="date-subcards-row">
+            <div class="date-subcard credit">
+              <div class="date-subcard-icon">↑</div>
+              <div class="date-subcard-info">
+                <span class="date-subcard-amount" id="date-credit-amount">₹ 2,000</span>
+                <span class="date-subcard-type">Credit</span>
+              </div>
+            </div>
+
+            <div class="date-subcard debit">
+              <div class="date-subcard-icon">↓</div>
+              <div class="date-subcard-info">
+                <span class="date-subcard-amount" id="date-debit-amount">₹ 1,250</span>
+                <span class="date-subcard-type">Debit</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- Bottom Section: Transaction Details Table -->
+    <section class="transactions-panel">
+      <div class="transactions-header">
+        <div class="panel-header" style="margin-bottom: 0;">
+          <div class="panel-header-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="8" y1="6" x2="21" y2="6"/>
+              <line x1="8" y1="12" x2="21" y2="12"/>
+              <line x1="8" y1="18" x2="21" y2="18"/>
+              <line x1="3" y1="6" x2="3.01" y2="6"/>
+              <line x1="3" y1="12" x2="3.01" y2="12"/>
+              <line x1="3" y1="18" x2="3.01" y2="18"/>
+            </svg>
+          </div>
+          <h3>Transaction Details</h3>
+        </div>
+
+        <div class="search-and-actions">
+          <div class="search-box">
+            <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8"/>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            </svg>
+            <input type="text" class="search-input" id="transaction-search" placeholder="Search transactions..." oninput="handleSearch(this.value)">
+          </div>
+
+          <button class="action-btn-sm btn-primary-sm" onclick="openAddTransactionModal('debit')">
+            <span>+</span> Add Transaction
+          </button>
+          
+          <button class="action-btn-sm btn-outline-sm" onclick="openExportPdfModal()">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2.5">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+              <polyline points="14 2 14 8 20 8"/>
+              <line x1="16" y1="13" x2="8" y2="13"/>
+              <line x1="16" y1="17" x2="8" y2="17"/>
+            </svg>
+            <span>Export PDF</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Transactions Table -->
+      <div class="table-responsive">
+        <table class="transactions-table">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Description</th>
+              <th>Category</th>
+              <th>Account</th>
+              <th>Method</th>
+              <th>Amount</th>
+              <th>Balance</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="transactions-tbody">
+            <!-- Dynamically populated rows -->
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Pagination bar -->
+      <div class="pagination-container">
+        <div id="pagination-info">Showing 1 - 5 of 12 transactions</div>
+        <div class="pagination-controls" id="pagination-buttons">
+          <!-- Rendered dynamically -->
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+</div>
+
+<!-- MODAL: ADD / EDIT TRANSACTION -->
+<div class="modal-overlay" id="transaction-modal">
+  <div class="modal-card">
+    <div class="modal-header">
+      <h3 id="modal-tx-title">Add Transaction</h3>
+      <button class="modal-close-btn" onclick="closeModal('transaction-modal')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <form id="tx-form" onsubmit="saveTransaction(event)">
+        <input type="hidden" id="tx-edit-id" value="">
+        
+        <div class="form-row">
+          <div class="form-group">
+            <label>Type</label>
+            <select class="form-select" id="tx-type" onchange="adjustCategoriesForType()">
+              <option value="debit">Expense (Debit)</option>
+              <option value="credit">Income (Credit)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Amount</label>
+            <input type="number" step="0.01" class="form-input" id="tx-amount" required placeholder="e.g. 1250">
+          </div>
+        </div>
+
+        <!-- Account Destination: In Wallet vs In Bank -->
+        <div class="form-group" style="margin-bottom: 14px;">
+          <label id="account-selector-label" style="display:flex; justify-content:space-between; align-items:center;">
+            <span>Account / Destination</span>
+            <span style="font-weight:400; color:#64748b; font-size:11.5px;">Wallet (Cash) or Bank Account</span>
+          </label>
+          <div class="account-selector">
+            <button type="button" class="account-option bank active" id="acc-opt-bank" onclick="selectAccountType('Bank')">
+              <span>🏦</span> In Bank
+            </button>
+            <button type="button" class="account-option wallet" id="acc-opt-wallet" onclick="selectAccountType('Wallet')">
+              <span>👛</span> In Wallet
+            </button>
+          </div>
+          <input type="hidden" id="tx-account-type" value="Bank">
+        </div>
+
+        <div class="form-group">
+          <label>Description</label>
+          <input type="text" class="form-input" id="tx-desc" required placeholder="e.g. Online grocery shopping">
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label>Category</label>
+            <select class="form-select" id="tx-category" required>
+              <!-- Populated dynamically -->
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Payment Method</label>
+            <select class="form-select" id="tx-method">
+              <option value="UPI">UPI</option>
+              <option value="Card">Card</option>
+              <option value="Bank Transfer">Bank Transfer</option>
+              <option value="Cash">Cash</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>Date</label>
+          <input type="date" class="form-input" id="tx-date" required>
+        </div>
+
+        <div class="form-group">
+          <label>Notes (Optional)</label>
+          <textarea class="form-textarea" id="tx-notes" rows="2" placeholder="Additional details..."></textarea>
+        </div>
+
+        <button type="submit" class="btn-submit" id="tx-submit-btn">Save Transaction</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: CATEGORIES MANAGEMENT -->
+<div class="modal-overlay" id="categories-modal">
+  <div class="modal-card">
+    <div class="modal-header">
+      <h3>Manage Categories</h3>
+      <button class="modal-close-btn" onclick="closeModal('categories-modal')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <form id="category-form" onsubmit="addCategory(event)" style="margin-bottom: 20px;">
+        <div class="form-row">
+          <div class="form-group">
+            <label>Category Name</label>
+            <input type="text" class="form-input" id="new-cat-name" required placeholder="e.g. Gym & Fitness">
+          </div>
+          <div class="form-group">
+            <label>Color</label>
+            <input type="color" class="form-input" id="new-cat-color" value="#6366f1" style="height: 42px; padding: 2px;">
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Type</label>
+            <select class="form-select" id="new-cat-type">
+              <option value="expense">Expense</option>
+              <option value="income">Income</option>
+            </select>
+          </div>
+          <div class="form-group" style="display:flex; align-items:flex-end;">
+            <button type="submit" class="btn-submit" style="margin-top:0;">+ Add Category</button>
+          </div>
+        </div>
+      </form>
+
+      <div style="font-size: 13px; font-weight: 700; margin-bottom: 8px;">Existing Categories</div>
+      <div id="categories-list-box" style="max-height: 200px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px;">
+        <!-- Populated dynamically -->
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: SETTINGS -->
+<div class="modal-overlay" id="settings-modal">
+  <div class="modal-card">
+    <div class="modal-header">
+      <h3>User Settings & Preferences</h3>
+      <button class="modal-close-btn" onclick="closeModal('settings-modal')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <form id="settings-form" onsubmit="saveSettings(event)">
+        <div class="form-group">
+          <label>Full Name</label>
+          <input type="text" class="form-input" id="settings-name" required>
+        </div>
+        <div class="form-group">
+          <label>Currency Symbol</label>
+          <select class="form-select" id="settings-currency">
+            <option value="₹">₹ (INR - Indian Rupee)</option>
+            <option value="$">$ (USD - US Dollar)</option>
+            <option value="€">€ (EUR - Euro)</option>
+            <option value="£">£ (GBP - British Pound)</option>
+            <option value="¥">¥ (JPY/CNY - Yen/Yuan)</option>
+            <option value="AED">AED (UAE Dirham)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>New Password (Optional)</label>
+          <input type="password" class="form-input" id="settings-new-password" placeholder="Leave blank to keep unchanged">
+        </div>
+
+        <button type="submit" class="btn-submit">Update Settings</button>
+      </form>
+
+      <hr style="margin: 20px 0; border: none; border-top: 1px solid #e2e8f0;">
+
+      <button type="button" class="quick-demo-btn" onclick="resetSampleData()" style="color: #6366f1;">
+        🔄 Reload Default August 2026 Demo Data
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: EXPORT PDF STATEMENT FOR RANGE OF DATES -->
+<div class="modal-overlay" id="export-pdf-modal">
+  <div class="modal-card" style="max-width: 520px;">
+    <div class="modal-header">
+      <div style="display:flex; align-items:center; gap:10px;">
+        <div style="width:36px; height:36px; border-radius:10px; background:#fee2e2; color:#ef4444; display:flex; align-items:center; justify-content:center;">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+            <polyline points="14 2 14 8 20 8"/>
+            <line x1="16" y1="13" x2="8" y2="13"/>
+            <line x1="16" y1="17" x2="8" y2="17"/>
+          </svg>
+        </div>
+        <div>
+          <h3 style="font-size:17px; margin:0;">Export Statement (PDF)</h3>
+          <p style="font-size:12px; color:#64748b; margin-top:2px;">Generate a professional statement for a custom date range</p>
+        </div>
+      </div>
+      <button class="modal-close-btn" onclick="closeModal('export-pdf-modal')">&times;</button>
+    </div>
+    
+    <div class="modal-body">
+      <!-- Quick Range Presets -->
+      <label style="font-size:12.5px; font-weight:700; color:#334155; margin-bottom:8px; display:block;">Quick Range Presets</label>
+      <div class="range-presets-container" style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:18px;">
+        <button type="button" class="preset-pill active" onclick="setPdfPresetRange('this_month', this)">This Month</button>
+        <button type="button" class="preset-pill" onclick="setPdfPresetRange('last_30_days', this)">Last 30 Days</button>
+        <button type="button" class="preset-pill" onclick="setPdfPresetRange('last_3_months', this)">Last 3 Months</button>
+        <button type="button" class="preset-pill" onclick="setPdfPresetRange('year_2026', this)">Year 2026</button>
+        <button type="button" class="preset-pill" onclick="setPdfPresetRange('all', this)">All Time</button>
+      </div>
+
+      <!-- Custom Date Inputs -->
+      <div class="form-row" style="margin-bottom:16px;">
+        <div class="form-group" style="margin-bottom:0;">
+          <label style="font-size:12.5px; font-weight:600; color:#475569;">From Date</label>
+          <input type="date" class="form-input" id="pdf-start-date" required onchange="onCustomDateRangeChange()">
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label style="font-size:12.5px; font-weight:600; color:#475569;">To Date</label>
+          <input type="date" class="form-input" id="pdf-end-date" required onchange="onCustomDateRangeChange()">
+        </div>
+      </div>
+
+      <!-- Info Banner -->
+      <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:12px 14px; font-size:12.5px; color:#475569; margin-bottom:20px; display:flex; gap:10px; align-items:flex-start;">
+        <span style="font-size:16px;">ℹ️</span>
+        <div>
+          The PDF report includes your <b>Executive Summary</b> (Opening Balance, Total Credits, Total Debits, Closing Net Balance), <b>Category Expense Breakdown</b>, and <b>Chronological Transaction History</b> with balance tracking.
+        </div>
+      </div>
+
+      <!-- Actions -->
+      <div style="display:flex; flex-direction:column; gap:10px;">
+        <button type="button" class="btn-submit" onclick="downloadPdfStatement()" style="display:flex; align-items:center; justify-content:center; gap:8px;">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="7 10 12 15 17 10"/>
+            <line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+          Download PDF Statement
+        </button>
+
+        <button type="button" class="quick-demo-btn" onclick="previewPdfStatement()" style="margin-top:0;">
+          <span>👁️</span> Preview PDF in New Tab
+        </button>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: SIGN IN & SIGN UP WINDOW -->
+<div class="modal-overlay" id="auth-modal">
+  <div class="modal-card" style="max-width: 440px;">
+    <!-- Brand Banner in Auth Window -->
+    <div style="padding: 24px 24px 14px; text-align: center; background: #fafafa; border-bottom: 1px solid #f1f5f9; position: relative;">
+      <button class="modal-close-btn" style="position: absolute; top: 16px; right: 18px;" onclick="closeModal('auth-modal')">&times;</button>
+      <div style="width: 52px; height: 52px; background: linear-gradient(135deg, #6366f1, #4f46e5); border-radius: 14px; display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 6px 16px rgba(99, 102, 241, 0.3); margin-bottom: 10px;">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="#fff" stroke-width="2.2">
+          <rect x="2" y="5" width="20" height="15" rx="3" fill="#ffffff" fill-opacity="0.15"/>
+          <path d="M2 9h20M16 14h3" stroke="#ffffff" stroke-width="2.2"/>
+        </svg>
+      </div>
+      <h3 style="font-size: 19px; font-weight: 800; color: #171836; margin-bottom: 4px;">My Expense Tracker</h3>
+      <p style="font-size: 12.5px; color: #64748b;">Manage your Wallet, Bank Accounts & Daily Expenses</p>
+    </div>
+
+    <!-- Sign In vs Sign Up Tabs -->
+    <div class="auth-tabs">
+      <div class="auth-tab active" id="tab-login" onclick="switchAuthTab('login')">Sign In</div>
+      <div class="auth-tab" id="tab-register" onclick="switchAuthTab('register')">Create Account</div>
+    </div>
+    
+    <div class="modal-body" style="padding: 22px;">
+      <!-- Sign In Form -->
+      <form id="login-form" onsubmit="handleLogin(event)">
+        <div class="form-group">
+          <label>Username or Email Address</label>
+          <input type="text" class="form-input" id="login-identifier" required placeholder="Enter username or email">
+        </div>
+        <div class="form-group">
+          <label>Password</label>
+          <input type="password" class="form-input" id="login-password" required placeholder="Enter your password">
+        </div>
+        <button type="submit" class="btn-submit" style="margin-top: 14px;">Sign In to Dashboard</button>
+      </form>
+
+      <!-- Sign Up Form -->
+      <form id="register-form" onsubmit="handleRegister(event)" style="display: none;">
+        <div class="form-group">
+          <label>Full Name</label>
+          <input type="text" class="form-input" id="reg-name" required placeholder="e.g. Sahaj Bhimani">
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Username</label>
+            <input type="text" class="form-input" id="reg-username" required placeholder="e.g. sahaj">
+          </div>
+          <div class="form-group">
+            <label>Currency</label>
+            <select class="form-select" id="reg-currency">
+              <option value="₹">₹ (INR - Rupee)</option>
+              <option value="$">$ (USD - Dollar)</option>
+              <option value="€">€ (EUR - Euro)</option>
+              <option value="£">£ (GBP - Pound)</option>
+              <option value="AED">AED (Dirham)</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Email Address</label>
+          <input type="email" class="form-input" id="reg-email" required placeholder="e.g. sahaj@example.com">
+        </div>
+        <div class="form-group">
+          <label>Password</label>
+          <input type="password" class="form-input" id="reg-password" required placeholder="At least 6 characters">
+        </div>
+        <button type="submit" class="btn-submit" style="margin-top: 14px;">Create My Account</button>
+      </form>
+
+      <div style="display: flex; align-items: center; margin: 16px 0; color: #94a3b8; font-size: 12px;">
+        <div style="flex: 1; height: 1px; background: #e2e8f0;"></div>
+        <span style="padding: 0 10px;">or quick access</span>
+        <div style="flex: 1; height: 1px; background: #e2e8f0;"></div>
+      </div>
+
+      <!-- Quick 1-Click Demo Login -->
+      <button type="button" class="quick-demo-btn" onclick="handleDemoLogin()" style="margin-top: 0; background: #f8fafc; border: 1px dashed #cbd5e1;">
+        ⚡ Instant Guest / Demo Mode
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- TOAST NOTIFICATION CONTAINER -->
+<div class="toast" id="toast-message">Notification</div>
+
+<script src="js/script.js"></script>
+</body>
+</html>

@@ -1,3 +1,6 @@
+// Hybrid Storage Engine (supports Flask SQLite REST API & GitHub Pages Client-side Storage)
+const isStaticHost = window.location.hostname.includes("github.io") || window.location.protocol === "file:";
+
 // Global State
 let currentUser = null;
 const _initDate = new Date();
@@ -51,6 +54,25 @@ const CATEGORY_STYLES = {
   "Other Expenses": { bg: "#f1f5f9", text: "#475569" }
 };
 
+// Default clean categories for new users
+const DEFAULT_CATEGORIES = [
+  { id: 1, name: "Money given by parents", type: "income", color: "#10b981", icon: "heart" },
+  { id: 2, name: "Salary", type: "income", color: "#059669", icon: "briefcase" },
+  { id: 3, name: "Freelance", type: "income", color: "#0284c7", icon: "code" },
+  { id: 4, name: "Investments", type: "income", color: "#6366f1", icon: "trending-up" },
+  { id: 5, name: "Gifts & Pocket Money", type: "income", color: "#ec4899", icon: "gift" },
+  { id: 6, name: "Food & Dining", type: "expense", color: "#f97316", icon: "coffee" },
+  { id: 7, name: "Transportation", type: "expense", color: "#06b6d4", icon: "navigation" },
+  { id: 8, name: "Shopping", type: "expense", color: "#ec4899", icon: "shopping-bag" },
+  { id: 9, name: "Rent & Housing", type: "expense", color: "#8b5cf6", icon: "home" },
+  { id: 10, name: "Bills & Utilities", type: "expense", color: "#64748b", icon: "file-text" },
+  { id: 11, name: "Entertainment", type: "expense", color: "#a855f7", icon: "film" },
+  { id: 12, name: "Health & Medical", type: "expense", color: "#ef4444", icon: "activity" },
+  { id: 13, name: "Education & Courses", type: "expense", color: "#3b82f6", icon: "book-open" },
+  { id: 14, name: "Travel", type: "expense", color: "#14b8a6", icon: "map-pin" },
+  { id: 15, name: "Other Expenses", type: "expense", color: "#475569", icon: "more-horizontal" }
+];
+
 // Initialize Application
 document.addEventListener("DOMContentLoaded", () => {
   checkAuth();
@@ -67,6 +89,21 @@ document.addEventListener("DOMContentLoaded", () => {
 
 // Auth Check
 async function checkAuth() {
+  if (isStaticHost) {
+    const stored = localStorage.getItem("expense_user");
+    if (stored) {
+      try {
+        currentUser = JSON.parse(stored);
+        updateUserUI();
+        await loadCategories();
+        loadDashboard();
+        return;
+      } catch (e) {}
+    }
+    openModal("auth-modal");
+    return;
+  }
+
   try {
     const res = await fetch("/api/auth/me");
     const data = await res.json();
@@ -76,12 +113,19 @@ async function checkAuth() {
       await loadCategories();
       loadDashboard();
     } else {
-      // Show Sign In & Sign Up Window
       openModal("auth-modal");
     }
   } catch (err) {
-    console.error("Auth check failed:", err);
-    openModal("auth-modal");
+    console.warn("Backend not detected, falling back to client mode:", err);
+    const stored = localStorage.getItem("expense_user");
+    if (stored) {
+      currentUser = JSON.parse(stored);
+      updateUserUI();
+      await loadCategories();
+      loadDashboard();
+    } else {
+      openModal("auth-modal");
+    }
   }
 }
 
@@ -92,7 +136,6 @@ function updateUserUI() {
   if (nameEl) nameEl.textContent = currentUser.full_name || currentUser.username;
   if (avatarEl) avatarEl.textContent = (currentUser.full_name || currentUser.username).charAt(0).toUpperCase();
   
-  // Settings form values
   const settingsName = document.getElementById("settings-name");
   const settingsCurrency = document.getElementById("settings-currency");
   if (settingsName) settingsName.value = currentUser.full_name;
@@ -110,14 +153,14 @@ async function loadDashboard() {
 // Format Currency
 function formatAmount(val) {
   const curr = (currentUser && currentUser.currency) ? currentUser.currency : "₹";
-  const num = Math.abs(val).toLocaleString("en-IN", {
+  const num = Math.abs(val || 0).toLocaleString("en-IN", {
     minimumFractionDigits: 0,
     maximumFractionDigits: 0
   });
   return `${curr} ${num}`;
 }
 
-// Format Date for display (e.g. "21 Aug 2026")
+// Format Date for display
 function formatDateDisplay(dateStr) {
   if (!dateStr) return "";
   const parts = dateStr.split("-");
@@ -128,62 +171,136 @@ function formatDateDisplay(dateStr) {
   return `${day} ${MONTH_NAMES[monthIdx]} ${year}`;
 }
 
-// Fetch and render summary
-async function fetchSummary() {
+// Client-side LocalStorage Data Helpers (for GitHub Pages static host)
+function getClientTransactions() {
   try {
-    const url = `/api/summary?month=${currentMonth}&date=${selectedDate}`;
-    const res = await fetch(url);
-    if (!res.ok) throw new Error("Failed to load summary");
-    const data = await res.json();
-
-    // 1. Header Month Label
-    const [y, m] = currentMonth.split("-");
-    const mIdx = parseInt(m, 10) - 1;
-    document.getElementById("header-month-label").textContent = `${FULL_MONTH_NAMES[mIdx]} ${y}`;
-    
-    // 2. Render Month Navigation Pills Bar
-    renderMonthPills(currentMonth);
-
-    // 3. Top Metrics Cards
-    document.getElementById("total-credit-display").textContent = formatAmount(data.total_credit);
-    document.getElementById("income-sublabel").textContent = `Income: ${formatAmount(data.total_credit)}`;
-    
-    document.getElementById("total-debit-display").textContent = formatAmount(data.total_debit);
-    document.getElementById("spent-sublabel").textContent = `Spent: ${formatAmount(data.total_debit)}`;
-    
-    document.getElementById("net-balance-display").textContent = formatAmount(data.net_balance);
-
-    // Sub-balances for Wallet and Bank
-    const subWallet = document.getElementById("sub-wallet-balance");
-    const subBank = document.getElementById("sub-bank-balance");
-    if (subWallet) subWallet.textContent = formatAmount(data.wallet_balance);
-    if (subBank) subBank.textContent = formatAmount(data.bank_balance);
-
-    // 4. Donut Total Spent
-    document.getElementById("donut-total-spent").textContent = formatAmount(data.total_debit);
-
-    // 5. Selected Date Summary
-    document.getElementById("selected-date-label").textContent = formatDateDisplay(selectedDate);
-    document.getElementById("date-credit-amount").textContent = formatAmount(data.selected_date_summary.credit);
-    document.getElementById("date-debit-amount").textContent = formatAmount(data.selected_date_summary.debit);
-
-    // 6. Donut Chart & Category Legend
-    renderCategoryChart(data.categories, data.total_debit);
-    renderCategoryLegend(data.categories);
-
-  } catch (err) {
-    console.error("fetchSummary error:", err);
+    return JSON.parse(localStorage.getItem("expense_transactions") || "[]");
+  } catch (e) {
+    return [];
   }
 }
 
-// Render Month Navigation Pills (e.g. Jun 2026, Jul 2026, Aug 2026 [active], Sep 2026, Oct 2026)
+function saveClientTransactions(txs) {
+  localStorage.setItem("expense_transactions", JSON.stringify(txs));
+}
+
+// Fetch and render summary
+async function fetchSummary() {
+  let data;
+  if (isStaticHost) {
+    data = computeClientSummary();
+  } else {
+    try {
+      const url = `/api/summary?month=${currentMonth}&date=${selectedDate}`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error("Failed to load summary");
+      data = await res.json();
+    } catch (err) {
+      data = computeClientSummary();
+    }
+  }
+
+  // 1. Header Month Label
+  const [y, m] = currentMonth.split("-");
+  const mIdx = parseInt(m, 10) - 1;
+  document.getElementById("header-month-label").textContent = `${FULL_MONTH_NAMES[mIdx]} ${y}`;
+  
+  // 2. Render Month Navigation Pills Bar
+  renderMonthPills(currentMonth);
+
+  // 3. Top Metrics Cards
+  document.getElementById("total-credit-display").textContent = formatAmount(data.total_credit);
+  document.getElementById("income-sublabel").textContent = `Income: ${formatAmount(data.total_credit)}`;
+  
+  document.getElementById("total-debit-display").textContent = formatAmount(data.total_debit);
+  document.getElementById("spent-sublabel").textContent = `Spent: ${formatAmount(data.total_debit)}`;
+  
+  document.getElementById("net-balance-display").textContent = formatAmount(data.net_balance);
+
+  // Sub-balances for Wallet and Bank
+  const subWallet = document.getElementById("sub-wallet-balance");
+  const subBank = document.getElementById("sub-bank-balance");
+  if (subWallet) subWallet.textContent = formatAmount(data.wallet_balance);
+  if (subBank) subBank.textContent = formatAmount(data.bank_balance);
+
+  // 4. Donut Total Spent
+  document.getElementById("donut-total-spent").textContent = formatAmount(data.total_debit);
+
+  // 5. Selected Date Summary
+  document.getElementById("selected-date-label").textContent = formatDateDisplay(selectedDate);
+  document.getElementById("date-credit-amount").textContent = formatAmount(data.selected_date_summary.credit);
+  document.getElementById("date-debit-amount").textContent = formatAmount(data.selected_date_summary.debit);
+
+  // 6. Donut Chart & Category Legend
+  renderCategoryChart(data.categories, data.total_debit);
+  renderCategoryLegend(data.categories);
+}
+
+function computeClientSummary() {
+  const allTxs = getClientTransactions();
+  
+  let total_credit = 0, total_debit = 0;
+  let credit_wallet = 0, credit_bank = 0;
+  let debit_wallet = 0, debit_bank = 0;
+  let wallet_balance = 0, bank_balance = 0;
+  let date_credit = 0, date_debit = 0;
+  const catSums = {};
+
+  allTxs.forEach(t => {
+    const amt = parseFloat(t.amount) || 0;
+    const isCredit = t.type === "credit";
+    const acct = t.account_type || "Bank";
+
+    if (acct === "Wallet") {
+      wallet_balance += isCredit ? amt : -amt;
+    } else {
+      bank_balance += isCredit ? amt : -amt;
+    }
+
+    if (t.date && t.date.startsWith(currentMonth)) {
+      if (isCredit) {
+        total_credit += amt;
+        if (acct === "Wallet") credit_wallet += amt; else credit_bank += amt;
+      } else {
+        total_debit += amt;
+        if (acct === "Wallet") debit_wallet += amt; else debit_bank += amt;
+        catSums[t.category] = (catSums[t.category] || 0) + amt;
+      }
+    }
+
+    if (t.date === selectedDate) {
+      if (isCredit) date_credit += amt; else date_debit += amt;
+    }
+  });
+
+  const categories = Object.keys(catSums).map(catName => {
+    const amount = catSums[catName];
+    const percentage = total_debit > 0 ? Math.round((amount / total_debit) * 1000) / 10 : 0;
+    const catObj = userCategories.find(c => c.name === catName);
+    const color = catObj ? catObj.color : "#6366f1";
+    return { category: catName, amount, percentage, color };
+  }).sort((a, b) => b.amount - a.amount);
+
+  return {
+    month: currentMonth,
+    selected_date: selectedDate,
+    total_credit,
+    total_debit,
+    net_balance: total_credit - total_debit,
+    wallet_balance,
+    bank_balance,
+    selected_date_summary: { credit: date_credit, debit: date_debit },
+    categories
+  };
+}
+
+// Render Month Navigation Pills
 function renderMonthPills(activeMonthStr) {
   const container = document.getElementById("month-pills-track");
   container.innerHTML = "";
 
   const [activeYear, activeMonth] = activeMonthStr.split("-").map(Number);
   
-  // Show 5 months: -2, -1, current, +1, +2
   for (let offset = -2; offset <= 2; offset++) {
     const d = new Date(activeYear, activeMonth - 1 + offset, 1);
     const yr = d.getFullYear();
@@ -227,7 +344,6 @@ function shiftMonth(step) {
 function handleDateSelect(dateVal) {
   if (!dateVal) return;
   selectedDate = dateVal;
-  // Check if month matches
   const ym = dateVal.substring(0, 7);
   if (ym !== currentMonth) {
     currentMonth = ym;
@@ -244,7 +360,6 @@ function renderCategoryChart(categories, totalSpent) {
   const data = categories.map(c => c.amount);
   const colors = categories.map(c => c.color);
 
-  // Fallback if no expenses
   const chartLabels = labels.length ? labels : ["No Expenses"];
   const chartData = data.length ? data : [1];
   const chartColors = colors.length ? colors : ["#e2e8f0"];
@@ -314,6 +429,46 @@ function renderCategoryLegend(categories) {
 
 // Fetch and render transactions table
 async function fetchTransactions() {
+  if (isStaticHost) {
+    const all = getClientTransactions();
+    let filtered = all.filter(t => t.date && t.date.startsWith(currentMonth));
+    if (searchQuery) {
+      const q = searchQuery.toLowerCase();
+      filtered = filtered.filter(t => 
+        (t.description && t.description.toLowerCase().includes(q)) ||
+        (t.category && t.category.toLowerCase().includes(q))
+      );
+    }
+    filtered.sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+
+    // Compute running balance
+    const chrono = [...all].sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
+    const balMap = {};
+    let run = 0;
+    chrono.forEach(t => {
+      run += t.type === "credit" ? parseFloat(t.amount) : -parseFloat(t.amount);
+      balMap[t.id] = run;
+    });
+
+    const total = filtered.length;
+    const start = (currentPage - 1) * pageLimit;
+    const paged = filtered.slice(start, start + pageLimit).map(t => ({
+      ...t,
+      balance_after: balMap[t.id] || 0
+    }));
+
+    renderTransactionsTable(paged);
+    renderPagination({
+      page: currentPage,
+      limit: pageLimit,
+      total_count: total,
+      total_pages: Math.max(1, Math.ceil(total / pageLimit)),
+      has_next: currentPage < Math.ceil(total / pageLimit),
+      has_prev: currentPage > 1
+    });
+    return;
+  }
+
   try {
     let url = `/api/transactions?month=${currentMonth}&page=${currentPage}&limit=${pageLimit}`;
     if (searchQuery) {
@@ -336,33 +491,35 @@ function renderTransactionsTable(transactions) {
   tbody.innerHTML = "";
 
   if (!transactions || transactions.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:30px; color:#94a3b8;">No transactions found for this period.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:30px; color:#94a3b8;">No transactions found for this period. Click <b>+ Add Transaction</b> to record one!</td></tr>`;
     return;
   }
 
   transactions.forEach(tx => {
     const tr = document.createElement("tr");
-
-    // Category styling
     const catStyle = CATEGORY_STYLES[tx.category] || { bg: "#f1f5f9", text: "#475569" };
-
-    // Method icon
     const methodIcon = METHOD_ICONS[tx.payment_method] || METHOD_ICONS["UPI"];
 
-    // Account badge (Wallet vs Bank)
     const acct = tx.account_type || "Bank";
     const acctBadge = acct === "Wallet" 
       ? `<span class="tx-account-badge wallet">👛 Wallet</span>` 
       : `<span class="tx-account-badge bank">🏦 Bank</span>`;
 
-    // Amount format
     const isDebit = tx.type === "debit";
     const amountSign = isDebit ? "- " : "+ ";
     const amountClass = isDebit ? "debit" : "credit";
 
     tr.innerHTML = `
       <td class="tx-date">${formatDateDisplay(tx.date)}</td>
-      <td class="tx-desc">${escapeHtml(tx.description)}</td>
+      <td class="tx-desc">
+        <div style="font-weight:700; color:#1e293b;">${escapeHtml(tx.description)}</div>
+        <div style="display:flex; align-items:center; gap:6px; margin-top:3px; flex-wrap:wrap;">
+          <span class="tx-category-badge" style="background-color: ${catStyle.bg}; color: ${catStyle.text}; font-size:11px; padding:2px 8px;">
+            ${escapeHtml(tx.category)}
+          </span>
+          ${tx.notes ? `<span style="font-size:11px; color:#64748b; font-style:italic;">• ${escapeHtml(tx.notes)}</span>` : ''}
+        </div>
+      </td>
       <td>
         <span class="tx-category-badge" style="background-color: ${catStyle.bg}; color: ${catStyle.text};">
           ${escapeHtml(tx.category)}
@@ -419,7 +576,6 @@ function renderPagination(pagination) {
 
   buttonsEl.innerHTML = "";
 
-  // Prev Button
   const prevBtn = document.createElement("button");
   prevBtn.className = "page-btn";
   prevBtn.innerHTML = "‹";
@@ -432,7 +588,6 @@ function renderPagination(pagination) {
   };
   buttonsEl.appendChild(prevBtn);
 
-  // Numbered pages
   for (let i = 1; i <= pagination.total_pages; i++) {
     const pageBtn = document.createElement("button");
     pageBtn.className = `page-btn ${i === pagination.page ? "active" : ""}`;
@@ -444,7 +599,6 @@ function renderPagination(pagination) {
     buttonsEl.appendChild(pageBtn);
   }
 
-  // Next Button
   const nextBtn = document.createElement("button");
   nextBtn.className = "page-btn";
   nextBtn.innerHTML = "›";
@@ -471,13 +625,23 @@ function handleSearch(val) {
 
 // Categories loader & helper
 async function loadCategories() {
+  if (isStaticHost) {
+    const stored = localStorage.getItem("expense_categories");
+    userCategories = stored ? JSON.parse(stored) : [...DEFAULT_CATEGORIES];
+    if (!stored) localStorage.setItem("expense_categories", JSON.stringify(userCategories));
+    renderCategoriesManagement();
+    return;
+  }
+
   try {
     const res = await fetch("/api/categories");
     const data = await res.json();
     userCategories = data.categories || [];
     renderCategoriesManagement();
   } catch (err) {
-    console.error("loadCategories error:", err);
+    const stored = localStorage.getItem("expense_categories");
+    userCategories = stored ? JSON.parse(stored) : [...DEFAULT_CATEGORIES];
+    renderCategoriesManagement();
   }
 }
 
@@ -511,7 +675,6 @@ function adjustCategoriesForType() {
       catSelect.appendChild(opt);
     });
 
-    // If adding income, highlight/preselect "Money given by parents"
     if (type === "credit") {
       const parentsOpt = filtered.find(c => c.name.toLowerCase().includes("parents"));
       if (parentsOpt) {
@@ -520,14 +683,12 @@ function adjustCategoriesForType() {
     }
   }
 
-  // Update account selector label
   const acctLabel = document.getElementById("account-selector-label");
   if (acctLabel) {
     acctLabel.firstElementChild.textContent = type === "credit" ? "Deposit Into (Account)" : "Paid From (Account)";
   }
 }
 
-// Modals management
 function openModal(id) {
   const el = document.getElementById(id);
   if (el) el.classList.add("open");
@@ -591,6 +752,24 @@ async function saveTransaction(e) {
     notes: document.getElementById("tx-notes").value.trim()
   };
 
+  if (isStaticHost) {
+    const list = getClientTransactions();
+    if (editId) {
+      const idx = list.findIndex(t => t.id == editId);
+      if (idx !== -1) {
+        list[idx] = { ...list[idx], ...payload };
+      }
+    } else {
+      payload.id = Date.now();
+      list.push(payload);
+    }
+    saveClientTransactions(list);
+    closeModal("transaction-modal");
+    showToast("Transaction saved successfully!", "success");
+    loadDashboard();
+    return;
+  }
+
   try {
     const url = editId ? `/api/transactions/${editId}` : "/api/transactions";
     const method = editId ? "PUT" : "POST";
@@ -605,7 +784,6 @@ async function saveTransaction(e) {
     closeModal("transaction-modal");
     showToast(data.message || "Transaction saved successfully!", "success");
     
-    // Ensure active month matches transaction date if necessary
     const txMonth = payload.date.substring(0, 7);
     if (txMonth !== currentMonth) {
       currentMonth = txMonth;
@@ -619,6 +797,14 @@ async function saveTransaction(e) {
 
 async function deleteTransaction(id) {
   if (!confirm("Are you sure you want to delete this transaction?")) return;
+  if (isStaticHost) {
+    const list = getClientTransactions().filter(t => t.id != id);
+    saveClientTransactions(list);
+    showToast("Transaction deleted", "success");
+    loadDashboard();
+    return;
+  }
+
   try {
     const res = await fetch(`/api/transactions/${id}`, { method: "DELETE" });
     const data = await res.json();
@@ -662,6 +848,17 @@ async function addCategory(e) {
   const color = document.getElementById("new-cat-color").value;
   const type = document.getElementById("new-cat-type").value;
 
+  if (isStaticHost) {
+    const newCat = { id: Date.now(), name, color, type };
+    userCategories.push(newCat);
+    localStorage.setItem("expense_categories", JSON.stringify(userCategories));
+    document.getElementById("new-cat-name").value = "";
+    showToast("Category added!", "success");
+    renderCategoriesManagement();
+    adjustCategoriesForType();
+    return;
+  }
+
   try {
     const res = await fetch("/api/categories", {
       method: "POST",
@@ -681,6 +878,15 @@ async function addCategory(e) {
 }
 
 async function deleteCategory(id) {
+  if (isStaticHost) {
+    userCategories = userCategories.filter(c => c.id != id);
+    localStorage.setItem("expense_categories", JSON.stringify(userCategories));
+    showToast("Category deleted", "success");
+    renderCategoriesManagement();
+    adjustCategoriesForType();
+    return;
+  }
+
   try {
     const res = await fetch(`/api/categories/${id}`, { method: "DELETE" });
     const data = await res.json();
@@ -702,13 +908,22 @@ async function saveSettings(e) {
   e.preventDefault();
   const full_name = document.getElementById("settings-name").value.trim();
   const currency = document.getElementById("settings-currency").value;
-  const password = document.getElementById("settings-new-password").value;
+
+  if (isStaticHost) {
+    currentUser = { ...currentUser, full_name, currency };
+    localStorage.setItem("expense_user", JSON.stringify(currentUser));
+    updateUserUI();
+    closeModal("settings-modal");
+    showToast("Profile settings updated!", "success");
+    loadDashboard();
+    return;
+  }
 
   try {
     const res = await fetch("/api/profile", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ full_name, currency, password })
+      body: JSON.stringify({ full_name, currency })
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Failed to update profile");
@@ -725,6 +940,17 @@ async function saveSettings(e) {
 
 async function resetSampleData() {
   if (!confirm("This will clear all transactions and reset categories to clean defaults. Proceed?")) return;
+  if (isStaticHost) {
+    localStorage.removeItem("expense_transactions");
+    localStorage.setItem("expense_categories", JSON.stringify(DEFAULT_CATEGORIES));
+    userCategories = [...DEFAULT_CATEGORIES];
+    closeModal("settings-modal");
+    showToast("All transactions cleared. Fresh clean account ready!", "success");
+    renderCategoriesManagement();
+    loadDashboard();
+    return;
+  }
+
   try {
     const res = await fetch("/api/reset-data", { method: "POST" });
     const data = await res.json();
@@ -739,7 +965,6 @@ async function resetSampleData() {
 
 // PDF Statement Export for Range of Dates
 function openExportPdfModal() {
-  // Default range based on current active month
   const [yr, mo] = currentMonth.split("-").map(Number);
   const startDate = `${currentMonth}-01`;
   const lastDay = new Date(yr, mo, 0).getDate();
@@ -750,7 +975,6 @@ function openExportPdfModal() {
   if (startInput) startInput.value = startDate;
   if (endInput) endInput.value = endDate;
 
-  // Set 'This Month' preset as active
   document.querySelectorAll(".preset-pill").forEach(p => p.classList.remove("active"));
   const firstPreset = document.querySelector(".preset-pill");
   if (firstPreset) firstPreset.classList.add("active");
@@ -800,7 +1024,6 @@ function setPdfPresetRange(preset, el) {
 }
 
 function onCustomDateRangeChange() {
-  // If user edits custom date, unhighlight preset buttons
   document.querySelectorAll(".preset-pill").forEach(p => p.classList.remove("active"));
 }
 
@@ -823,10 +1046,16 @@ function downloadPdfStatement() {
   const range = getValidatedDateRange();
   if (!range) return;
 
+  if (isStaticHost) {
+    // Generate clean printable PDF view in new window on static host
+    generateClientPdfView(range.startDate, range.endDate);
+    closeModal("export-pdf-modal");
+    return;
+  }
+
   const url = `/api/export/pdf?start_date=${range.startDate}&end_date=${range.endDate}`;
   showToast("Generating PDF Statement...", "success");
   
-  // Create temporary invisible link for instant download
   const link = document.createElement("a");
   link.href = url;
   link.setAttribute("download", `Expense_Statement_${range.startDate}_to_${range.endDate}.pdf`);
@@ -843,8 +1072,116 @@ function previewPdfStatement() {
   const range = getValidatedDateRange();
   if (!range) return;
 
+  if (isStaticHost) {
+    generateClientPdfView(range.startDate, range.endDate);
+    return;
+  }
+
   const url = `/api/export/pdf?start_date=${range.startDate}&end_date=${range.endDate}&inline=1`;
   window.open(url, "_blank");
+}
+
+function generateClientPdfView(start, end) {
+  const allTxs = getClientTransactions();
+  const filtered = allTxs.filter(t => t.date >= start && t.date <= end).sort((a,b) => a.date.localeCompare(b.date));
+  
+  let openWallet = 0, openBank = 0;
+  allTxs.filter(t => t.date < start).forEach(t => {
+    const amt = parseFloat(t.amount) || 0;
+    const sign = t.type === 'credit' ? 1 : -1;
+    if (t.account_type === 'Wallet') openWallet += sign * amt; else openBank += sign * amt;
+  });
+
+  let crWallet = 0, crBank = 0, drWallet = 0, drBank = 0;
+  filtered.forEach(t => {
+    const amt = parseFloat(t.amount) || 0;
+    if (t.type === 'credit') {
+      if (t.account_type === 'Wallet') crWallet += amt; else crBank += amt;
+    } else {
+      if (t.account_type === 'Wallet') drWallet += amt; else drBank += amt;
+    }
+  });
+
+  const curr = currentUser.currency || "₹";
+  const w = window.open("", "_blank");
+  w.document.write(`
+    <html>
+      <head>
+        <title>Expense Statement - ${start} to ${end}</title>
+        <style>
+          body { font-family: system-ui, sans-serif; padding: 30px; color: #1e293b; max-width: 900px; margin: auto; }
+          .header { border-bottom: 2px solid #5c4ce6; padding-bottom: 15px; margin-bottom: 20px; }
+          .title { font-size: 22px; font-weight: 800; color: #171836; }
+          .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 20px 0; }
+          .card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px; }
+          .card-title { font-size: 11px; font-weight: 700; color: #64748b; margin-bottom: 4px; }
+          .card-val { font-size: 16px; font-weight: 800; }
+          .card-sub { font-size: 11px; color: #64748b; margin-top: 4px; }
+          table { width: 100%; border-collapse: collapse; margin-top: 15px; font-size: 12.5px; }
+          th { background: #171836; color: #fff; padding: 8px 10px; text-align: left; }
+          td { padding: 8px 10px; border-bottom: 1px solid #e2e8f0; }
+          tr:nth-child(even) { background: #f8fafc; }
+          .print-btn { background: #5c4ce6; color: #fff; padding: 10px 18px; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; margin-bottom: 20px; }
+          @media print { .print-btn { display: none; } body { padding: 0; } }
+        </style>
+      </head>
+      <body>
+        <button class="print-btn" onclick="window.print()">🖨️ Print / Save as PDF</button>
+        <div class="header">
+          <div class="title">MY EXPENSE TRACKER • FINANCIAL STATEMENT</div>
+          <p style="color:#64748b; font-size:13px; margin-top:4px;">Account: <b>${currentUser.full_name}</b> | Range: <b>${start} to ${end}</b></p>
+        </div>
+        <div class="cards">
+          <div class="card">
+            <div class="card-title">OPENING BALANCE</div>
+            <div class="card-val">${curr} ${(openWallet + openBank).toLocaleString()}</div>
+            <div class="card-sub">👛 ${curr} ${openWallet.toLocaleString()}<br>🏦 ${curr} ${openBank.toLocaleString()}</div>
+          </div>
+          <div class="card">
+            <div class="card-title" style="color:#059669;">TOTAL CREDIT (+)</div>
+            <div class="card-val" style="color:#059669;">+${curr} ${(crWallet + crBank).toLocaleString()}</div>
+            <div class="card-sub">👛 ${curr} ${crWallet.toLocaleString()}<br>🏦 ${curr} ${crBank.toLocaleString()}</div>
+          </div>
+          <div class="card">
+            <div class="card-title" style="color:#dc2626;">TOTAL DEBIT (−)</div>
+            <div class="card-val" style="color:#dc2626;">−${curr} ${(drWallet + drBank).toLocaleString()}</div>
+            <div class="card-sub">👛 ${curr} ${drWallet.toLocaleString()}<br>🏦 ${curr} ${drBank.toLocaleString()}</div>
+          </div>
+          <div class="card">
+            <div class="card-title" style="color:#4f3ee0;">CLOSING BALANCE</div>
+            <div class="card-val" style="color:#4f3ee0;">${curr} ${(openWallet + openBank + (crWallet + crBank) - (drWallet + drBank)).toLocaleString()}</div>
+            <div class="card-sub">👛 ${curr} ${(openWallet + crWallet - drWallet).toLocaleString()}<br>🏦 ${curr} ${(openBank + crBank - drBank).toLocaleString()}</div>
+          </div>
+        </div>
+        <table>
+          <thead>
+            <tr><th>Date</th><th>Description</th><th>Category</th><th>Account</th><th>Method</th><th>Amount</th></tr>
+          </thead>
+          <tbody>
+            ${filtered.map(t => `
+              <tr>
+                <td>${t.date}</td>
+                <td>
+                  <div style="font-weight:700; color:#171836;">${escapeHtml(t.description)}</div>
+                  <div style="margin-top:2px;">
+                    <span style="font-size:11px; color:#5c4ce6; background:#ede9fe; padding:2px 8px; border-radius:10px; font-weight:600;">Category: ${escapeHtml(t.category)}</span>
+                    ${t.notes ? `<span style="font-size:11px; color:#64748b; font-style:italic; margin-left:6px;">(${escapeHtml(t.notes)})</span>` : ''}
+                  </div>
+                </td>
+                <td><span style="background:#f1f5f9; color:#475569; padding:3px 8px; border-radius:12px; font-size:11.5px; font-weight:600;">${escapeHtml(t.category)}</span></td>
+                <td>${t.account_type === 'Wallet' ? '👛 Wallet' : '🏦 Bank'}</td>
+                <td>${t.payment_method}</td>
+                <td style="color:${t.type === 'credit' ? '#059669' : '#dc2626'}; font-weight:bold;">
+                  ${t.type === 'credit' ? '+' : '−'} ${curr} ${parseFloat(t.amount).toLocaleString()}
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </body>
+    </html>
+  `);
+  w.document.close();
 }
 
 // Auth Handlers
@@ -859,6 +1196,22 @@ async function handleLogin(e) {
   e.preventDefault();
   const identifier = document.getElementById("login-identifier").value.trim();
   const password = document.getElementById("login-password").value;
+
+  if (isStaticHost) {
+    currentUser = {
+      username: identifier,
+      full_name: identifier,
+      email: identifier.includes("@") ? identifier : `${identifier}@example.com`,
+      currency: "₹"
+    };
+    localStorage.setItem("expense_user", JSON.stringify(currentUser));
+    updateUserUI();
+    closeModal("auth-modal");
+    showToast(`Welcome, ${currentUser.full_name}!`, "success");
+    await loadCategories();
+    loadDashboard();
+    return;
+  }
 
   try {
     const res = await fetch("/api/auth/login", {
@@ -888,6 +1241,18 @@ async function handleRegister(e) {
   const password = document.getElementById("reg-password").value;
   const currency = document.getElementById("reg-currency").value;
 
+  if (isStaticHost) {
+    currentUser = { full_name, username, email, currency };
+    localStorage.setItem("expense_user", JSON.stringify(currentUser));
+    localStorage.setItem("expense_categories", JSON.stringify(DEFAULT_CATEGORIES));
+    updateUserUI();
+    closeModal("auth-modal");
+    showToast("Account created successfully!", "success");
+    await loadCategories();
+    loadDashboard();
+    return;
+  }
+
   try {
     const res = await fetch("/api/auth/register", {
       method: "POST",
@@ -909,13 +1274,29 @@ async function handleRegister(e) {
 }
 
 async function handleDemoLogin() {
+  if (isStaticHost) {
+    currentUser = {
+      username: "sahaj",
+      full_name: "Sahaj Bhimani",
+      email: "sahaj@example.com",
+      currency: "₹"
+    };
+    localStorage.setItem("expense_user", JSON.stringify(currentUser));
+    updateUserUI();
+    closeModal("auth-modal");
+    showToast("Logged in as Sahaj Bhimani", "success");
+    await loadCategories();
+    loadDashboard();
+    return;
+  }
+
   try {
     const res = await fetch("/api/auth/demo-login", { method: "POST" });
     const data = await res.json();
     currentUser = data.user;
     updateUserUI();
     closeModal("auth-modal");
-    showToast("Logged in as Sahaj Bhimani (Demo Mode)", "success");
+    showToast("Signed in as Demo User", "success");
     await loadCategories();
     loadDashboard();
   } catch (err) {
@@ -924,6 +1305,14 @@ async function handleDemoLogin() {
 }
 
 async function handleLogout() {
+  if (isStaticHost) {
+    localStorage.removeItem("expense_user");
+    currentUser = null;
+    showToast("Logged out successfully", "success");
+    openModal("auth-modal");
+    return;
+  }
+
   try {
     await fetch("/api/auth/logout", { method: "POST" });
     currentUser = null;
@@ -935,14 +1324,12 @@ async function handleLogout() {
 }
 
 function switchView(view) {
-  // If user clicks sidebar dashboard
   if (view === "dashboard") {
     document.querySelectorAll(".nav-link").forEach(l => l.classList.remove("active"));
     document.getElementById("nav-dashboard").classList.add("active");
   }
 }
 
-// Toast helper
 let toastTimeout = null;
 function showToast(message, type = "success") {
   const toast = document.getElementById("toast-message");
@@ -955,7 +1342,6 @@ function showToast(message, type = "success") {
   }, 3200);
 }
 
-// Simple HTML escaping helper
 function escapeHtml(str) {
   if (!str) return "";
   return String(str)
