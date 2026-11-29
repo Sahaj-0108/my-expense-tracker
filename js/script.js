@@ -171,17 +171,45 @@ function formatDateDisplay(dateStr) {
   return `${day} ${MONTH_NAMES[monthIdx]} ${year}`;
 }
 
-// Client-side LocalStorage Data Helpers (for GitHub Pages static host)
-function getClientTransactions() {
+// Registered Users and Data Storage Helpers (for Client / GitHub Pages mode)
+function getRegisteredUsers() {
   try {
-    return JSON.parse(localStorage.getItem("expense_transactions") || "[]");
+    const raw = localStorage.getItem("expense_registered_users");
+    if (raw) return JSON.parse(raw);
+  } catch (e) {}
+  // Default demo account
+  const defaultUsers = [
+    {
+      id: 1,
+      full_name: "Sahaj Bhimani",
+      username: "sahaj",
+      email: "sahaj@example.com",
+      password: "password123",
+      currency: "₹"
+    }
+  ];
+  localStorage.setItem("expense_registered_users", JSON.stringify(defaultUsers));
+  return defaultUsers;
+}
+
+function saveRegisteredUsers(users) {
+  localStorage.setItem("expense_registered_users", JSON.stringify(users));
+}
+
+function getClientTransactions() {
+  if (!currentUser) return [];
+  const key = `expense_transactions_${currentUser.username.toLowerCase()}`;
+  try {
+    return JSON.parse(localStorage.getItem(key) || "[]");
   } catch (e) {
     return [];
   }
 }
 
 function saveClientTransactions(txs) {
-  localStorage.setItem("expense_transactions", JSON.stringify(txs));
+  if (!currentUser) return;
+  const key = `expense_transactions_${currentUser.username.toLowerCase()}`;
+  localStorage.setItem(key, JSON.stringify(txs));
 }
 
 // Fetch and render summary
@@ -626,9 +654,10 @@ function handleSearch(val) {
 // Categories loader & helper
 async function loadCategories() {
   if (isStaticHost) {
-    const stored = localStorage.getItem("expense_categories");
+    const key = currentUser ? `expense_categories_${currentUser.username.toLowerCase()}` : "expense_categories";
+    const stored = localStorage.getItem(key);
     userCategories = stored ? JSON.parse(stored) : [...DEFAULT_CATEGORIES];
-    if (!stored) localStorage.setItem("expense_categories", JSON.stringify(userCategories));
+    if (!stored) localStorage.setItem(key, JSON.stringify(userCategories));
     renderCategoriesManagement();
     return;
   }
@@ -639,7 +668,8 @@ async function loadCategories() {
     userCategories = data.categories || [];
     renderCategoriesManagement();
   } catch (err) {
-    const stored = localStorage.getItem("expense_categories");
+    const key = currentUser ? `expense_categories_${currentUser.username.toLowerCase()}` : "expense_categories";
+    const stored = localStorage.getItem(key);
     userCategories = stored ? JSON.parse(stored) : [...DEFAULT_CATEGORIES];
     renderCategoriesManagement();
   }
@@ -695,6 +725,10 @@ function openModal(id) {
 }
 
 function closeModal(id) {
+  if (id === "auth-modal" && !currentUser) {
+    showToast("Please sign in or create an account to access the dashboard!", "error");
+    return;
+  }
   const el = document.getElementById(id);
   if (el) el.classList.remove("open");
 }
@@ -851,7 +885,8 @@ async function addCategory(e) {
   if (isStaticHost) {
     const newCat = { id: Date.now(), name, color, type };
     userCategories.push(newCat);
-    localStorage.setItem("expense_categories", JSON.stringify(userCategories));
+    const key = currentUser ? `expense_categories_${currentUser.username.toLowerCase()}` : "expense_categories";
+    localStorage.setItem(key, JSON.stringify(userCategories));
     document.getElementById("new-cat-name").value = "";
     showToast("Category added!", "success");
     renderCategoriesManagement();
@@ -880,7 +915,8 @@ async function addCategory(e) {
 async function deleteCategory(id) {
   if (isStaticHost) {
     userCategories = userCategories.filter(c => c.id != id);
-    localStorage.setItem("expense_categories", JSON.stringify(userCategories));
+    const key = currentUser ? `expense_categories_${currentUser.username.toLowerCase()}` : "expense_categories";
+    localStorage.setItem(key, JSON.stringify(userCategories));
     showToast("Category deleted", "success");
     renderCategoriesManagement();
     adjustCategoriesForType();
@@ -1198,16 +1234,34 @@ async function handleLogin(e) {
   const password = document.getElementById("login-password").value;
 
   if (isStaticHost) {
+    const users = getRegisteredUsers();
+    const foundUser = users.find(u => 
+      u.username.toLowerCase() === identifier.toLowerCase() || 
+      u.email.toLowerCase() === identifier.toLowerCase()
+    );
+
+    if (!foundUser) {
+      showToast("Account not found! Please check your username/email or click 'Create Account'.", "error");
+      return;
+    }
+
+    if (foundUser.password !== password) {
+      showToast("Incorrect password! Please try again.", "error");
+      return;
+    }
+
     currentUser = {
-      username: identifier,
-      full_name: identifier,
-      email: identifier.includes("@") ? identifier : `${identifier}@example.com`,
-      currency: "₹"
+      id: foundUser.id,
+      username: foundUser.username,
+      full_name: foundUser.full_name,
+      email: foundUser.email,
+      currency: foundUser.currency || "₹"
     };
     localStorage.setItem("expense_user", JSON.stringify(currentUser));
     updateUserUI();
-    closeModal("auth-modal");
-    showToast(`Welcome, ${currentUser.full_name}!`, "success");
+    const modal = document.getElementById("auth-modal");
+    if (modal) modal.classList.remove("open");
+    showToast(`Welcome back, ${currentUser.full_name}!`, "success");
     await loadCategories();
     loadDashboard();
     return;
@@ -1242,12 +1296,43 @@ async function handleRegister(e) {
   const currency = document.getElementById("reg-currency").value;
 
   if (isStaticHost) {
-    currentUser = { full_name, username, email, currency };
+    const users = getRegisteredUsers();
+    const exists = users.find(u => 
+      u.username.toLowerCase() === username.toLowerCase() || 
+      u.email.toLowerCase() === email.toLowerCase()
+    );
+    if (exists) {
+      showToast("Account with this username or email already exists! Please Sign In.", "error");
+      return;
+    }
+    if (!password || password.length < 4) {
+      showToast("Password must be at least 4 characters.", "error");
+      return;
+    }
+    const newUser = {
+      id: Date.now(),
+      full_name,
+      username,
+      email,
+      password,
+      currency: currency || "₹"
+    };
+    users.push(newUser);
+    saveRegisteredUsers(users);
+
+    currentUser = {
+      id: newUser.id,
+      username: newUser.username,
+      full_name: newUser.full_name,
+      email: newUser.email,
+      currency: newUser.currency
+    };
     localStorage.setItem("expense_user", JSON.stringify(currentUser));
-    localStorage.setItem("expense_categories", JSON.stringify(DEFAULT_CATEGORIES));
+    localStorage.setItem(`expense_categories_${currentUser.username.toLowerCase()}`, JSON.stringify(DEFAULT_CATEGORIES));
     updateUserUI();
-    closeModal("auth-modal");
-    showToast("Account created successfully!", "success");
+    const modal = document.getElementById("auth-modal");
+    if (modal) modal.classList.remove("open");
+    showToast("Account created successfully! Welcome, " + currentUser.full_name, "success");
     await loadCategories();
     loadDashboard();
     return;
@@ -1275,16 +1360,32 @@ async function handleRegister(e) {
 
 async function handleDemoLogin() {
   if (isStaticHost) {
+    let users = getRegisteredUsers();
+    let demoUser = users.find(u => u.username === "sahaj");
+    if (!demoUser) {
+      demoUser = {
+        id: 1,
+        full_name: "Sahaj Bhimani",
+        username: "sahaj",
+        email: "sahaj@example.com",
+        password: "password123",
+        currency: "₹"
+      };
+      users.push(demoUser);
+      saveRegisteredUsers(users);
+    }
     currentUser = {
-      username: "sahaj",
-      full_name: "Sahaj Bhimani",
-      email: "sahaj@example.com",
-      currency: "₹"
+      id: demoUser.id,
+      username: demoUser.username,
+      full_name: demoUser.full_name,
+      email: demoUser.email,
+      currency: demoUser.currency
     };
     localStorage.setItem("expense_user", JSON.stringify(currentUser));
     updateUserUI();
-    closeModal("auth-modal");
-    showToast("Logged in as Sahaj Bhimani", "success");
+    const modal = document.getElementById("auth-modal");
+    if (modal) modal.classList.remove("open");
+    showToast("Logged in as Sahaj Bhimani (Demo)", "success");
     await loadCategories();
     loadDashboard();
     return;
@@ -1305,22 +1406,41 @@ async function handleDemoLogin() {
 }
 
 async function handleLogout() {
-  if (isStaticHost) {
-    localStorage.removeItem("expense_user");
-    currentUser = null;
-    showToast("Logged out successfully", "success");
-    openModal("auth-modal");
-    return;
+  localStorage.removeItem("expense_user");
+  currentUser = null;
+
+  // Clear UI displays
+  const nameEl = document.getElementById("sidebar-user-name");
+  const avatarEl = document.getElementById("sidebar-user-avatar");
+  if (nameEl) nameEl.textContent = "Please Sign In";
+  if (avatarEl) avatarEl.textContent = "?";
+
+  document.getElementById("total-credit-display").textContent = "₹ 0";
+  document.getElementById("total-debit-display").textContent = "₹ 0";
+  document.getElementById("net-balance-display").textContent = "₹ 0";
+  const subWallet = document.getElementById("sub-wallet-balance");
+  const subBank = document.getElementById("sub-bank-balance");
+  if (subWallet) subWallet.textContent = "₹ 0";
+  if (subBank) subBank.textContent = "₹ 0";
+
+  const tbody = document.getElementById("transactions-tbody");
+  if (tbody) tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:30px; color:#94a3b8;">Please sign in to view and manage transactions.</td></tr>`;
+
+  if (chartInstance) {
+    chartInstance.destroy();
+    chartInstance = null;
+  }
+  const leg = document.getElementById("category-legend-list");
+  if (leg) leg.innerHTML = `<div style="color:#94a3b8; font-size:13px; text-align:center; padding:20px;">Please sign in</div>`;
+
+  if (!isStaticHost) {
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } catch (e) {}
   }
 
-  try {
-    await fetch("/api/auth/logout", { method: "POST" });
-    currentUser = null;
-    showToast("Logged out successfully", "success");
-    openModal("auth-modal");
-  } catch (err) {
-    console.error(err);
-  }
+  showToast("Logged out successfully. Please sign in to continue.", "success");
+  openModal("auth-modal");
 }
 
 function switchView(view) {
