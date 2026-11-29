@@ -1192,7 +1192,7 @@ body {
   border-bottom-color: var(--primary);
 }
 
-.quick-demo-btn {
+.btn-secondary-action {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1210,7 +1210,7 @@ body {
   transition: all 0.2s;
 }
 
-.quick-demo-btn:hover {
+.btn-secondary-action:hover {
   background: #e2e8f0;
 }
 

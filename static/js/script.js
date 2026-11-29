@@ -175,21 +175,12 @@ function formatDateDisplay(dateStr) {
 function getRegisteredUsers() {
   try {
     const raw = localStorage.getItem("expense_registered_users");
-    if (raw) return JSON.parse(raw);
-  } catch (e) {}
-  // Default demo account
-  const defaultUsers = [
-    {
-      id: 1,
-      full_name: "Sahaj Bhimani",
-      username: "sahaj",
-      email: "sahaj@example.com",
-      password: "password123",
-      currency: "₹"
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
     }
-  ];
-  localStorage.setItem("expense_registered_users", JSON.stringify(defaultUsers));
-  return defaultUsers;
+  } catch (e) {}
+  return [];
 }
 
 function saveRegisteredUsers(users) {
@@ -974,31 +965,6 @@ async function saveSettings(e) {
   }
 }
 
-async function resetSampleData() {
-  if (!confirm("This will clear all transactions and reset categories to clean defaults. Proceed?")) return;
-  if (isStaticHost) {
-    localStorage.removeItem("expense_transactions");
-    localStorage.setItem("expense_categories", JSON.stringify(DEFAULT_CATEGORIES));
-    userCategories = [...DEFAULT_CATEGORIES];
-    closeModal("settings-modal");
-    showToast("All transactions cleared. Fresh clean account ready!", "success");
-    renderCategoriesManagement();
-    loadDashboard();
-    return;
-  }
-
-  try {
-    const res = await fetch("/api/reset-data", { method: "POST" });
-    const data = await res.json();
-    closeModal("settings-modal");
-    showToast("All transactions cleared. Fresh clean account ready!", "success");
-    await loadCategories();
-    loadDashboard();
-  } catch (err) {
-    showToast(err.message, "error");
-  }
-}
-
 // PDF Statement Export for Range of Dates
 function openExportPdfModal() {
   const [yr, mo] = currentMonth.split("-").map(Number);
@@ -1351,53 +1317,6 @@ async function handleRegister(e) {
     updateUserUI();
     closeModal("auth-modal");
     showToast("Account created successfully!", "success");
-    await loadCategories();
-    loadDashboard();
-  } catch (err) {
-    showToast(err.message, "error");
-  }
-}
-
-async function handleDemoLogin() {
-  if (isStaticHost) {
-    let users = getRegisteredUsers();
-    let demoUser = users.find(u => u.username === "sahaj");
-    if (!demoUser) {
-      demoUser = {
-        id: 1,
-        full_name: "Sahaj Bhimani",
-        username: "sahaj",
-        email: "sahaj@example.com",
-        password: "password123",
-        currency: "₹"
-      };
-      users.push(demoUser);
-      saveRegisteredUsers(users);
-    }
-    currentUser = {
-      id: demoUser.id,
-      username: demoUser.username,
-      full_name: demoUser.full_name,
-      email: demoUser.email,
-      currency: demoUser.currency
-    };
-    localStorage.setItem("expense_user", JSON.stringify(currentUser));
-    updateUserUI();
-    const modal = document.getElementById("auth-modal");
-    if (modal) modal.classList.remove("open");
-    showToast("Logged in as Sahaj Bhimani (Demo)", "success");
-    await loadCategories();
-    loadDashboard();
-    return;
-  }
-
-  try {
-    const res = await fetch("/api/auth/demo-login", { method: "POST" });
-    const data = await res.json();
-    currentUser = data.user;
-    updateUserUI();
-    closeModal("auth-modal");
-    showToast("Signed in as Demo User", "success");
     await loadCategories();
     loadDashboard();
   } catch (err) {

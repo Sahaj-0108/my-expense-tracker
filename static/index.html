@@ -131,9 +131,6 @@
         <button class="dropdown-item" onclick="openSettingsModal()">
           <span>⚙️</span> Edit Profile
         </button>
-        <button class="dropdown-item" onclick="resetSampleData()">
-          <span>🔄</span> Reset Demo Data
-        </button>
         <button class="dropdown-item logout" onclick="handleLogout()">
           <span>🚪</span> Logout
         </button>
@@ -537,12 +534,6 @@
 
         <button type="submit" class="btn-submit">Update Settings</button>
       </form>
-
-      <hr style="margin: 20px 0; border: none; border-top: 1px solid #e2e8f0;">
-
-      <button type="button" class="quick-demo-btn" onclick="resetSampleData()" style="color: #6366f1;">
-        🔄 Reload Default August 2026 Demo Data
-      </button>
     </div>
   </div>
 </div>
@@ -610,7 +601,7 @@
           Download PDF Statement
         </button>
 
-        <button type="button" class="quick-demo-btn" onclick="previewPdfStatement()" style="margin-top:0;">
+        <button type="button" class="btn-secondary-action" onclick="previewPdfStatement()" style="margin-top:0;">
           <span>👁️</span> Preview PDF in New Tab
         </button>
       </div>
@@ -687,17 +678,6 @@
         </div>
         <button type="submit" class="btn-submit" style="margin-top: 14px;">Create My Account</button>
       </form>
-
-      <div style="display: flex; align-items: center; margin: 16px 0; color: #94a3b8; font-size: 12px;">
-        <div style="flex: 1; height: 1px; background: #e2e8f0;"></div>
-        <span style="padding: 0 10px;">or quick access</span>
-        <div style="flex: 1; height: 1px; background: #e2e8f0;"></div>
-      </div>
-
-      <!-- Quick 1-Click Demo Login -->
-      <button type="button" class="quick-demo-btn" onclick="handleDemoLogin()" style="margin-top: 0; background: #f8fafc; border: 1px dashed #cbd5e1;">
-        ⚡ Instant Guest / Demo Mode
-      </button>
     </div>
   </div>
 </div>

@@ -211,42 +211,6 @@ def login():
         }
     })
 
-@app.route("/api/auth/demo-login", methods=["POST"])
-def demo_login():
-    conn = get_db()
-    cursor = conn.cursor()
-    
-    cursor.execute("SELECT * FROM users WHERE username = 'demo'")
-    user = cursor.fetchone()
-    
-    if not user:
-        hashed_pw = generate_password_hash("demo123")
-        cursor.execute(
-            "INSERT INTO users (username, email, password_hash, full_name, currency) VALUES (?, ?, ?, ?, ?)",
-            ("demo", "demo@example.com", hashed_pw, "Demo User", "₹")
-        )
-        user_id = cursor.lastrowid
-        conn.commit()
-        seed_default_categories(user_id)
-        cursor.execute("SELECT * FROM users WHERE id = ?", (user_id,))
-        user = cursor.fetchone()
-        
-    conn.close()
-    
-    session['user_id'] = user["id"]
-    session['username'] = user["username"]
-    
-    return jsonify({
-        "message": "Signed in as Demo User",
-        "user": {
-            "id": user["id"],
-            "username": user["username"],
-            "email": user["email"],
-            "full_name": user["full_name"],
-            "currency": user["currency"]
-        }
-    })
-
 @app.route("/api/auth/me", methods=["GET"])
 def get_current_user():
     user_id = session.get('user_id')
