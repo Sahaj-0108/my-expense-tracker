@@ -37,6 +37,7 @@ const METHOD_ICONS = {
 // Pastel badge colors for categories
 const CATEGORY_STYLES = {
   "Money given by parents": { bg: "#d1fae5", text: "#065f46" },
+  "Money back by friend": { bg: "#cffafe", text: "#0e7490" },
   "Gifts & Pocket Money": { bg: "#fce7f3", text: "#be185d" },
   "Salary": { bg: "#dcfce7", text: "#15803d" },
   "Freelance": { bg: "#e0f2fe", text: "#0369a1" },
@@ -57,20 +58,22 @@ const CATEGORY_STYLES = {
 // Default clean categories for new users
 const DEFAULT_CATEGORIES = [
   { id: 1, name: "Money given by parents", type: "income", color: "#10b981", icon: "heart" },
-  { id: 2, name: "Salary", type: "income", color: "#059669", icon: "briefcase" },
-  { id: 3, name: "Freelance", type: "income", color: "#0284c7", icon: "code" },
-  { id: 4, name: "Investments", type: "income", color: "#6366f1", icon: "trending-up" },
-  { id: 5, name: "Gifts & Pocket Money", type: "income", color: "#ec4899", icon: "gift" },
-  { id: 6, name: "Food & Dining", type: "expense", color: "#f97316", icon: "coffee" },
-  { id: 7, name: "Transportation", type: "expense", color: "#06b6d4", icon: "navigation" },
-  { id: 8, name: "Shopping", type: "expense", color: "#ec4899", icon: "shopping-bag" },
-  { id: 9, name: "Rent & Housing", type: "expense", color: "#8b5cf6", icon: "home" },
-  { id: 10, name: "Bills & Utilities", type: "expense", color: "#64748b", icon: "file-text" },
-  { id: 11, name: "Entertainment", type: "expense", color: "#a855f7", icon: "film" },
-  { id: 12, name: "Health & Medical", type: "expense", color: "#ef4444", icon: "activity" },
-  { id: 13, name: "Education & Courses", type: "expense", color: "#3b82f6", icon: "book-open" },
-  { id: 14, name: "Travel", type: "expense", color: "#14b8a6", icon: "map-pin" },
-  { id: 15, name: "Other Expenses", type: "expense", color: "#475569", icon: "more-horizontal" }
+  { id: 2, name: "Money back by friend", type: "income", color: "#06b6d4", icon: "users" },
+  { id: 3, name: "Salary", type: "income", color: "#059669", icon: "briefcase" },
+  { id: 4, name: "Freelance", type: "income", color: "#0284c7", icon: "code" },
+  { id: 5, name: "Investments", type: "income", color: "#6366f1", icon: "trending-up" },
+  { id: 6, name: "Gifts & Pocket Money", type: "income", color: "#ec4899", icon: "gift" },
+  { id: 7, name: "Other Income", type: "income", color: "#8b5cf6", icon: "plus-circle" },
+  { id: 8, name: "Food & Dining", type: "expense", color: "#f97316", icon: "coffee" },
+  { id: 9, name: "Transportation", type: "expense", color: "#06b6d4", icon: "navigation" },
+  { id: 10, name: "Shopping", type: "expense", color: "#ec4899", icon: "shopping-bag" },
+  { id: 11, name: "Rent & Housing", type: "expense", color: "#8b5cf6", icon: "home" },
+  { id: 12, name: "Bills & Utilities", type: "expense", color: "#64748b", icon: "file-text" },
+  { id: 13, name: "Entertainment", type: "expense", color: "#a855f7", icon: "film" },
+  { id: 14, name: "Health & Medical", type: "expense", color: "#ef4444", icon: "activity" },
+  { id: 15, name: "Education & Courses", type: "expense", color: "#3b82f6", icon: "book-open" },
+  { id: 16, name: "Travel", type: "expense", color: "#14b8a6", icon: "map-pin" },
+  { id: 17, name: "Other Expenses", type: "expense", color: "#475569", icon: "more-horizontal" }
 ];
 
 // Initialize Application
@@ -648,6 +651,10 @@ async function loadCategories() {
     const key = currentUser ? `expense_categories_${currentUser.username.toLowerCase()}` : "expense_categories";
     const stored = localStorage.getItem(key);
     userCategories = stored ? JSON.parse(stored) : [...DEFAULT_CATEGORIES];
+    if (!userCategories.some(c => c.name.toLowerCase() === "money back by friend")) {
+      userCategories.splice(1, 0, { id: Date.now(), name: "Money back by friend", type: "income", color: "#06b6d4", icon: "users" });
+      localStorage.setItem(key, JSON.stringify(userCategories));
+    }
     if (!stored) localStorage.setItem(key, JSON.stringify(userCategories));
     renderCategoriesManagement();
     return;
@@ -662,6 +669,10 @@ async function loadCategories() {
     const key = currentUser ? `expense_categories_${currentUser.username.toLowerCase()}` : "expense_categories";
     const stored = localStorage.getItem(key);
     userCategories = stored ? JSON.parse(stored) : [...DEFAULT_CATEGORIES];
+    if (!userCategories.some(c => c.name.toLowerCase() === "money back by friend")) {
+      userCategories.splice(1, 0, { id: Date.now(), name: "Money back by friend", type: "income", color: "#06b6d4", icon: "users" });
+      localStorage.setItem(key, JSON.stringify(userCategories));
+    }
     renderCategoriesManagement();
   }
 }

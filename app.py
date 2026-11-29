@@ -85,8 +85,9 @@ def seed_default_categories(user_id):
     
     # Clean standard categories
     categories = [
-        # Income categories - includes "Money given by parents"
+        # Income categories - includes "Money given by parents" and "Money back by friend"
         ("Money given by parents", "income", "#10b981", "heart"),
+        ("Money back by friend", "income", "#06b6d4", "users"),
         ("Salary", "income", "#059669", "briefcase"),
         ("Freelance", "income", "#0284c7", "code"),
         ("Investments", "income", "#6366f1", "trending-up"),
@@ -549,6 +550,7 @@ def get_summary():
     
     color_map = {
         "Money given by parents": "#10b981",
+        "Money back by friend": "#06b6d4",
         "Salary": "#059669",
         "Freelance": "#0284c7",
         "Investments": "#6366f1",
@@ -631,6 +633,14 @@ def get_categories():
     user_id = session['user_id']
     conn = get_db()
     cursor = conn.cursor()
+    # Ensure "Money back by friend" exists for this user
+    cursor.execute("SELECT id FROM categories WHERE user_id = ? AND LOWER(name) = 'money back by friend'", (user_id,))
+    if not cursor.fetchone():
+        cursor.execute(
+            "INSERT INTO categories (user_id, name, type, color, icon) VALUES (?, ?, ?, ?, ?)",
+            (user_id, "Money back by friend", "income", "#06b6d4", "users")
+        )
+        conn.commit()
     cursor.execute("SELECT * FROM categories WHERE user_id = ? ORDER BY type DESC, name ASC", (user_id,))
     rows = cursor.fetchall()
     conn.close()
