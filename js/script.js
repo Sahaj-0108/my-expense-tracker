@@ -140,9 +140,15 @@ function updateUserUI() {
   if (avatarEl) avatarEl.textContent = (currentUser.full_name || currentUser.username).charAt(0).toUpperCase();
   
   const settingsName = document.getElementById("settings-name");
+  const settingsMobile = document.getElementById("settings-mobile");
   const settingsCurrency = document.getElementById("settings-currency");
-  if (settingsName) settingsName.value = currentUser.full_name;
+  const settings2fa = document.getElementById("settings-2fa");
+  const settingsPw = document.getElementById("settings-new-password");
+  if (settingsName) settingsName.value = currentUser.full_name || "";
+  if (settingsMobile) settingsMobile.value = currentUser.mobile_number || "";
   if (settingsCurrency) settingsCurrency.value = currentUser.currency || "₹";
+  if (settings2fa) settings2fa.checked = currentUser.two_factor_enabled !== false;
+  if (settingsPw) settingsPw.value = "";
 }
 
 // Load Dashboard Data (Summary + Transactions)
@@ -176,7 +182,135 @@ function formatDateDisplay(dateStr) {
   return `${day} ${MONTH_NAMES[monthIdx]} ${year}`;
 }
 
-// Registered Users and Data Storage Helpers (for Client / GitHub Pages mode)
+// Registered Users & Cryptographic Hash Table Storage Helpers (Client / GitHub Pages mode)
+let pendingOtpChallenge = null;
+let otpTimerInterval = null;
+
+function bytesToHex(bytes) {
+  return Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+}
+
+function hexToBytes(hex) {
+  const arr = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < arr.length; i++) {
+    arr[i] = parseInt(hex.substr(i * 2, 2), 16);
+  }
+  return arr;
+}
+
+function randomHex(byteLen = 16) {
+  const bytes = new Uint8Array(byteLen);
+  if (window.crypto && window.crypto.getRandomValues) {
+    window.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < byteLen; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  return bytesToHex(bytes);
+}
+
+async function sha256Hex(text) {
+  if (window.crypto && window.crypto.subtle) {
+    const buf = new TextEncoder().encode(text);
+    const hashBuf = await window.crypto.subtle.digest("SHA-256", buf);
+    return bytesToHex(new Uint8Array(hashBuf));
+  }
+  // Fallback deterministic mixing hash if non-secure context
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 0x01000193);
+    h2 = Math.imul(h2 ^ (ch + i), 0x85ebca6b);
+  }
+  return ((h1 >>> 0).toString(16).padStart(8, "0") + (h2 >>> 0).toString(16).padStart(8, "0")).repeat(4);
+}
+
+async function derivePasswordHash(password, saltHex, iterations = 100000) {
+  if (window.crypto && window.crypto.subtle) {
+    const enc = new TextEncoder();
+    const baseKey = await window.crypto.subtle.importKey(
+      "raw",
+      enc.encode(password),
+      { name: "PBKDF2" },
+      false,
+      ["deriveBits"]
+    );
+    const derivedBits = await window.crypto.subtle.deriveBits(
+      {
+        name: "PBKDF2",
+        salt: hexToBytes(saltHex),
+        iterations,
+        hash: "SHA-256"
+      },
+      baseKey,
+      256
+    );
+    return bytesToHex(new Uint8Array(derivedBits));
+  }
+  let acc = `${saltHex}:${password}`;
+  for (let i = 0; i < 64; i++) acc = await sha256Hex(`${acc}:${i}`);
+  return acc;
+}
+
+function getPasswordHashTable() {
+  try {
+    const raw = localStorage.getItem("expense_password_hash_table");
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+    }
+  } catch (e) {}
+  return {};
+}
+
+function savePasswordHashTable(table) {
+  localStorage.setItem("expense_password_hash_table", JSON.stringify(table));
+}
+
+async function storeClientPasswordInHashTable(username, plainPassword) {
+  const bucketKey = await sha256Hex(`auth-bucket:${username.toLowerCase()}`);
+  const salt = randomHex(24);
+  const password_hash = await derivePasswordHash(plainPassword, salt, 100000);
+  const table = getPasswordHashTable();
+  table[bucketKey] = {
+    salt,
+    password_hash,
+    algorithm: "PBKDF2-HMAC-SHA256",
+    iterations: 100000,
+    updated_at: new Date().toISOString()
+  };
+  savePasswordHashTable(table);
+  return bucketKey;
+}
+
+async function verifyClientPasswordFromHashTable(userObj, plainPassword) {
+  const table = getPasswordHashTable();
+  const bucketKey = userObj.hash_key || (await sha256Hex(`auth-bucket:${userObj.username.toLowerCase()}`));
+  const entry = table[bucketKey];
+
+  if (entry && entry.salt && entry.password_hash) {
+    const candidate = await derivePasswordHash(plainPassword, entry.salt, entry.iterations || 100000);
+    return candidate === entry.password_hash;
+  }
+
+  // Transparently migrate any legacy plain-text record into the encrypted hash table
+  if (userObj.password && userObj.password === plainPassword) {
+    await storeClientPasswordInHashTable(userObj.username, plainPassword);
+    const users = getRegisteredUsers().map(u => {
+      if (u.username.toLowerCase() === userObj.username.toLowerCase()) {
+        const cleaned = { ...u, hash_key: bucketKey };
+        delete cleaned.password;
+        return cleaned;
+      }
+      return u;
+    });
+    saveRegisteredUsers(users);
+    return true;
+  }
+
+  return false;
+}
+
 function getRegisteredUsers() {
   try {
     const raw = localStorage.getItem("expense_registered_users");
@@ -956,29 +1090,58 @@ async function deleteCategory(id) {
 
 // Settings & Profile
 function openSettingsModal() {
+  updateUserUI();
   openModal("settings-modal");
 }
 
 async function saveSettings(e) {
   e.preventDefault();
   const full_name = document.getElementById("settings-name").value.trim();
+  const mobile_number = (document.getElementById("settings-mobile")?.value || "").replace(/[^\d+]/g, "").trim();
   const currency = document.getElementById("settings-currency").value;
+  const newPassword = document.getElementById("settings-new-password")?.value || "";
+  const two_factor_enabled = document.getElementById("settings-2fa") ? document.getElementById("settings-2fa").checked : true;
+
+  if (mobile_number) {
+    const digits = mobile_number.replace(/\D/g, "");
+    if (digits.length < 10 || digits.length > 15) {
+      showToast("Please enter a valid 10 to 15 digit mobile number.", "error");
+      return;
+    }
+  }
+  if (newPassword && newPassword.length < 6) {
+    showToast("New password must be at least 6 characters.", "error");
+    return;
+  }
 
   if (isStaticHost) {
-    currentUser = { ...currentUser, full_name, currency };
+    if (newPassword) {
+      await storeClientPasswordInHashTable(currentUser.username, newPassword);
+    }
+    const users = getRegisteredUsers().map(u => {
+      if (u.username.toLowerCase() === currentUser.username.toLowerCase()) {
+        return { ...u, full_name, mobile_number, currency, two_factor_enabled };
+      }
+      return u;
+    });
+    saveRegisteredUsers(users);
+    currentUser = { ...currentUser, full_name, mobile_number, currency, two_factor_enabled };
     localStorage.setItem("expense_user", JSON.stringify(currentUser));
     updateUserUI();
     closeModal("settings-modal");
-    showToast("Profile settings updated!", "success");
+    showToast("Profile & security settings updated!", "success");
     loadDashboard();
     return;
   }
 
   try {
+    const payload = { full_name, currency, mobile_number, two_factor_enabled };
+    if (newPassword) payload.password = newPassword;
+
     const res = await fetch("/api/profile", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ full_name, currency })
+      body: JSON.stringify(payload)
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Failed to update profile");
@@ -986,7 +1149,7 @@ async function saveSettings(e) {
     currentUser = data.user;
     updateUserUI();
     closeModal("settings-modal");
-    showToast("Profile settings updated!", "success");
+    showToast("Profile & security settings updated!", "success");
     loadDashboard();
   } catch (err) {
     showToast(err.message, "error");
@@ -1222,12 +1385,140 @@ function generateClientPdfView(start, end) {
   w.document.close();
 }
 
-// Auth Handlers
+// Auth Handlers (Encrypted Hash Table + 2-Factor Same OTP on Email & Mobile)
+function maskEmailClient(email) {
+  if (!email || !email.includes("@")) return "***";
+  const [local, domain] = email.split("@");
+  if (local.length <= 2) return `${local[0] || "*"}*@${domain}`;
+  return `${local.slice(0, 2)}${"*".repeat(Math.max(2, local.length - 2))}@${domain}`;
+}
+
+function maskMobileClient(mobile) {
+  if (!mobile) return "Not registered";
+  const clean = mobile.replace(/\s+/g, "");
+  if (clean.length <= 4) return "*".repeat(clean.length);
+  return "*".repeat(clean.length - 4) + clean.slice(-4);
+}
+
+function generateSixDigitOtp() {
+  if (window.crypto && window.crypto.getRandomValues) {
+    const arr = new Uint32Array(1);
+    window.crypto.getRandomValues(arr);
+    return String(100000 + (arr[0] % 900000));
+  }
+  return String(Math.floor(100000 + Math.random() * 900000));
+}
+
+function startOtpCountdown(seconds = 300) {
+  if (otpTimerInterval) clearInterval(otpTimerInterval);
+  let remaining = seconds;
+  const timerEl = document.getElementById("otp-timer");
+  const updateDisplay = () => {
+    if (!timerEl) return;
+    const mins = String(Math.floor(remaining / 60)).padStart(2, "0");
+    const secs = String(remaining % 60).padStart(2, "0");
+    timerEl.textContent = remaining > 0 ? `${mins}:${secs}` : "Expired";
+    timerEl.style.color = remaining <= 30 ? "#dc2626" : "#5c4ce6";
+  };
+  updateDisplay();
+  otpTimerInterval = setInterval(() => {
+    remaining -= 1;
+    updateDisplay();
+    if (remaining <= 0) {
+      clearInterval(otpTimerInterval);
+      otpTimerInterval = null;
+    }
+  }, 1000);
+}
+
+function showOtpVerificationStep(payload) {
+  const tabsBar = document.getElementById("auth-tabs-bar");
+  const loginForm = document.getElementById("login-form");
+  const regForm = document.getElementById("register-form");
+  const otpForm = document.getElementById("otp-verify-form");
+
+  if (tabsBar) tabsBar.style.display = "none";
+  if (loginForm) loginForm.style.display = "none";
+  if (regForm) regForm.style.display = "none";
+  if (otpForm) otpForm.style.display = "block";
+
+  const maskedEmailEl = document.getElementById("otp-masked-email");
+  const maskedMobileEl = document.getElementById("otp-masked-mobile");
+  if (maskedEmailEl) maskedEmailEl.textContent = payload.masked_email || "--";
+  if (maskedMobileEl) maskedMobileEl.textContent = payload.masked_mobile || "Not registered";
+
+  const simBox = document.getElementById("otp-simulated-box");
+  if (simBox) {
+    if (payload.simulated_otp) {
+      simBox.style.display = "block";
+      simBox.innerHTML = `<b>Simulated Dual-Channel OTP:</b> <span style="font-size:15px; letter-spacing:3px; color:#047857; font-weight:800;">${escapeHtml(payload.simulated_otp)}</span><br><span style="font-size:11px; color:#065f46;">Same OTP dispatched for Email &amp; Mobile verification (no live SMS/SMTP gateway active here).</span>`;
+    } else {
+      simBox.style.display = "none";
+      simBox.innerHTML = "";
+    }
+  }
+
+  const otpInput = document.getElementById("otp-input");
+  if (otpInput) {
+    otpInput.value = "";
+    setTimeout(() => otpInput.focus(), 60);
+  }
+  startOtpCountdown(payload.expires_in_seconds || 300);
+}
+
+function cancelOtpStep() {
+  pendingOtpChallenge = null;
+  if (otpTimerInterval) {
+    clearInterval(otpTimerInterval);
+    otpTimerInterval = null;
+  }
+  const tabsBar = document.getElementById("auth-tabs-bar");
+  const otpForm = document.getElementById("otp-verify-form");
+  if (tabsBar) tabsBar.style.display = "flex";
+  if (otpForm) otpForm.style.display = "none";
+  switchAuthTab("login");
+}
+
 function switchAuthTab(tab) {
+  const tabsBar = document.getElementById("auth-tabs-bar");
+  const otpForm = document.getElementById("otp-verify-form");
+  if (tabsBar) tabsBar.style.display = "flex";
+  if (otpForm) otpForm.style.display = "none";
   document.getElementById("tab-login").classList.toggle("active", tab === "login");
   document.getElementById("tab-register").classList.toggle("active", tab === "register");
   document.getElementById("login-form").style.display = tab === "login" ? "block" : "none";
   document.getElementById("register-form").style.display = tab === "register" ? "block" : "none";
+}
+
+async function completeLoginSuccess(userObj, welcomeMsg) {
+  pendingOtpChallenge = null;
+  if (otpTimerInterval) {
+    clearInterval(otpTimerInterval);
+    otpTimerInterval = null;
+  }
+  const tabsBar = document.getElementById("auth-tabs-bar");
+  const otpForm = document.getElementById("otp-verify-form");
+  if (tabsBar) tabsBar.style.display = "flex";
+  if (otpForm) otpForm.style.display = "none";
+
+  currentUser = {
+    id: userObj.id,
+    username: userObj.username,
+    full_name: userObj.full_name,
+    email: userObj.email,
+    mobile_number: userObj.mobile_number || "",
+    currency: userObj.currency || "₹",
+    two_factor_enabled: userObj.two_factor_enabled !== false
+  };
+  if (isStaticHost) {
+    localStorage.setItem("expense_user", JSON.stringify(currentUser));
+  }
+  updateUserUI();
+  const modal = document.getElementById("auth-modal");
+  if (modal) modal.classList.remove("open");
+  showToast(welcomeMsg || `Welcome back, ${currentUser.full_name}!`, "success");
+  await loadCategories();
+  loadDashboard();
 }
 
 async function handleLogin(e) {
@@ -1247,25 +1538,37 @@ async function handleLogin(e) {
       return;
     }
 
-    if (foundUser.password !== password) {
+    const passwordMatches = await verifyClientPasswordFromHashTable(foundUser, password);
+    if (!passwordMatches) {
       showToast("Incorrect password! Please try again.", "error");
       return;
     }
 
-    currentUser = {
-      id: foundUser.id,
-      username: foundUser.username,
-      full_name: foundUser.full_name,
-      email: foundUser.email,
-      currency: foundUser.currency || "₹"
+    if (foundUser.two_factor_enabled === false) {
+      await completeLoginSuccess(foundUser, `Welcome back, ${foundUser.full_name}!`);
+      return;
+    }
+
+    // Step 2: Generate same 6-digit OTP for Email & Mobile verification
+    const otpCode = generateSixDigitOtp();
+    const challengeId = randomHex(16);
+    const otpHash = await sha256Hex(`${challengeId}:${otpCode}`);
+    pendingOtpChallenge = {
+      mode: "static",
+      challenge_id: challengeId,
+      otp_hash: otpHash,
+      expires_at: Date.now() + 5 * 60 * 1000,
+      attempts: 0,
+      user: foundUser
     };
-    localStorage.setItem("expense_user", JSON.stringify(currentUser));
-    updateUserUI();
-    const modal = document.getElementById("auth-modal");
-    if (modal) modal.classList.remove("open");
-    showToast(`Welcome back, ${currentUser.full_name}!`, "success");
-    await loadCategories();
-    loadDashboard();
+
+    showOtpVerificationStep({
+      masked_email: maskEmailClient(foundUser.email),
+      masked_mobile: maskMobileClient(foundUser.mobile_number),
+      expires_in_seconds: 300,
+      simulated_otp: otpCode
+    });
+    showToast("Same 6-digit OTP generated for Email & Mobile!", "success");
     return;
   }
 
@@ -1278,12 +1581,114 @@ async function handleLogin(e) {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Login failed");
 
-    currentUser = data.user;
-    updateUserUI();
-    closeModal("auth-modal");
-    showToast(`Welcome back, ${currentUser.full_name}!`, "success");
-    await loadCategories();
-    loadDashboard();
+    if (data.requires_2fa) {
+      pendingOtpChallenge = {
+        mode: "server",
+        challenge_id: data.challenge_id
+      };
+      showOtpVerificationStep(data);
+      showToast(data.message || "Same 6-digit OTP sent to Email & Mobile!", "success");
+      return;
+    }
+
+    await completeLoginSuccess(data.user, `Welcome back, ${data.user.full_name}!`);
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function handleVerifyOtp(e) {
+  e.preventDefault();
+  if (!pendingOtpChallenge) {
+    showToast("OTP session expired. Please sign in again.", "error");
+    cancelOtpStep();
+    return;
+  }
+
+  const otp = (document.getElementById("otp-input")?.value || "").replace(/\D/g, "").trim();
+  if (otp.length !== 6) {
+    showToast("Please enter the 6-digit OTP.", "error");
+    return;
+  }
+
+  if (pendingOtpChallenge.mode === "static") {
+    if (Date.now() > pendingOtpChallenge.expires_at) {
+      showToast("OTP expired! Click 'Resend Same OTP' for a new code.", "error");
+      return;
+    }
+    if (pendingOtpChallenge.attempts >= 5) {
+      showToast("Too many wrong OTP attempts. Please sign in again.", "error");
+      cancelOtpStep();
+      return;
+    }
+    const candidateHash = await sha256Hex(`${pendingOtpChallenge.challenge_id}:${otp}`);
+    if (candidateHash !== pendingOtpChallenge.otp_hash) {
+      pendingOtpChallenge.attempts += 1;
+      const left = 5 - pendingOtpChallenge.attempts;
+      showToast(`Invalid OTP. ${left} attempt(s) left.`, "error");
+      return;
+    }
+    const verifiedUser = pendingOtpChallenge.user;
+    await completeLoginSuccess(verifiedUser, `2FA verified! Welcome, ${verifiedUser.full_name}!`);
+    return;
+  }
+
+  try {
+    const res = await fetch("/api/auth/verify-otp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ challenge_id: pendingOtpChallenge.challenge_id, otp })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "OTP verification failed");
+
+    await completeLoginSuccess(data.user, `2FA verified! Welcome, ${data.user.full_name}!`);
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function handleResendOtp() {
+  if (!pendingOtpChallenge) {
+    cancelOtpStep();
+    return;
+  }
+
+  if (pendingOtpChallenge.mode === "static") {
+    const u = pendingOtpChallenge.user;
+    const otpCode = generateSixDigitOtp();
+    const challengeId = randomHex(16);
+    const otpHash = await sha256Hex(`${challengeId}:${otpCode}`);
+    pendingOtpChallenge = {
+      mode: "static",
+      challenge_id: challengeId,
+      otp_hash: otpHash,
+      expires_at: Date.now() + 5 * 60 * 1000,
+      attempts: 0,
+      user: u
+    };
+    showOtpVerificationStep({
+      masked_email: maskEmailClient(u.email),
+      masked_mobile: maskMobileClient(u.mobile_number),
+      expires_in_seconds: 300,
+      simulated_otp: otpCode
+    });
+    showToast("New 6-digit OTP resent to Email & Mobile!", "success");
+    return;
+  }
+
+  try {
+    const res = await fetch("/api/auth/resend-otp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ challenge_id: pendingOtpChallenge.challenge_id })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Could not resend OTP");
+
+    pendingOtpChallenge.challenge_id = data.challenge_id;
+    showOtpVerificationStep(data);
+    showToast(data.message || "Same OTP resent to Email & Mobile!", "success");
   } catch (err) {
     showToast(err.message, "error");
   }
@@ -1294,49 +1699,49 @@ async function handleRegister(e) {
   const full_name = document.getElementById("reg-name").value.trim();
   const username = document.getElementById("reg-username").value.trim();
   const email = document.getElementById("reg-email").value.trim();
+  const mobile_number = (document.getElementById("reg-mobile")?.value || "").replace(/[^\d+]/g, "").trim();
   const password = document.getElementById("reg-password").value;
   const currency = document.getElementById("reg-currency").value;
+
+  const mobileDigits = mobile_number.replace(/\D/g, "");
+  if (mobileDigits.length < 10 || mobileDigits.length > 15) {
+    showToast("Please enter a valid 10 to 15 digit mobile number.", "error");
+    return;
+  }
+  if (!password || password.length < 6) {
+    showToast("Password must be at least 6 characters.", "error");
+    return;
+  }
 
   if (isStaticHost) {
     const users = getRegisteredUsers();
     const exists = users.find(u => 
       u.username.toLowerCase() === username.toLowerCase() || 
-      u.email.toLowerCase() === email.toLowerCase()
+      u.email.toLowerCase() === email.toLowerCase() ||
+      (u.mobile_number && u.mobile_number === mobile_number)
     );
     if (exists) {
-      showToast("Account with this username or email already exists! Please Sign In.", "error");
+      showToast("Account with this username, email, or mobile already exists! Please Sign In.", "error");
       return;
     }
-    if (!password || password.length < 4) {
-      showToast("Password must be at least 4 characters.", "error");
-      return;
-    }
+
+    // Store encrypted salted PBKDF2-HMAC-SHA256 hash inside hash table (no plain password stored!)
+    const hashKey = await storeClientPasswordInHashTable(username, password);
     const newUser = {
       id: Date.now(),
       full_name,
       username,
-      email,
-      password,
-      currency: currency || "₹"
+      email: email.toLowerCase(),
+      mobile_number,
+      currency: currency || "₹",
+      two_factor_enabled: true,
+      hash_key: hashKey
     };
     users.push(newUser);
     saveRegisteredUsers(users);
 
-    currentUser = {
-      id: newUser.id,
-      username: newUser.username,
-      full_name: newUser.full_name,
-      email: newUser.email,
-      currency: newUser.currency
-    };
-    localStorage.setItem("expense_user", JSON.stringify(currentUser));
-    localStorage.setItem(`expense_categories_${currentUser.username.toLowerCase()}`, JSON.stringify(DEFAULT_CATEGORIES));
-    updateUserUI();
-    const modal = document.getElementById("auth-modal");
-    if (modal) modal.classList.remove("open");
-    showToast("Account created successfully! Welcome, " + currentUser.full_name, "success");
-    await loadCategories();
-    loadDashboard();
+    localStorage.setItem(`expense_categories_${newUser.username.toLowerCase()}`, JSON.stringify(DEFAULT_CATEGORIES));
+    await completeLoginSuccess(newUser, "Account created! Password encrypted & 2FA enabled.");
     return;
   }
 
@@ -1344,17 +1749,12 @@ async function handleRegister(e) {
     const res = await fetch("/api/auth/register", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ full_name, username, email, password, currency })
+      body: JSON.stringify({ full_name, username, email, mobile_number, password, currency })
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Registration failed");
 
-    currentUser = data.user;
-    updateUserUI();
-    closeModal("auth-modal");
-    showToast("Account created successfully!", "success");
-    await loadCategories();
-    loadDashboard();
+    await completeLoginSuccess(data.user, "Account created! Password encrypted & 2FA enabled.");
   } catch (err) {
     showToast(err.message, "error");
   }
@@ -1406,6 +1806,9 @@ async function handleLogout() {
     } catch (e) {}
   }
 
+  const loginPwEl = document.getElementById("login-password");
+  if (loginPwEl) loginPwEl.value = "";
+  cancelOtpStep();
   showToast("Logged out successfully. Please sign in to continue.", "success");
   openModal("auth-modal");
 }

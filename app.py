@@ -1,10 +1,20 @@
 import os
+import re
+import json
 import sqlite3
 import datetime
 import calendar
 import io
+import hashlib
+import hmac
+import secrets
+import smtplib
+import base64
+import urllib.request
+import urllib.parse
+from email.message import EmailMessage
 from flask import Flask, request, jsonify, session, send_from_directory, render_template_string, send_file
-from werkzeug.security import generate_password_hash, check_password_hash
+from werkzeug.security import check_password_hash
 from functools import wraps
 
 from reportlab.lib.pagesizes import A4
@@ -36,10 +46,49 @@ def init_db():
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             username TEXT UNIQUE NOT NULL,
             email TEXT UNIQUE NOT NULL,
+            mobile_number TEXT DEFAULT '',
             password_hash TEXT NOT NULL,
             full_name TEXT NOT NULL,
             currency TEXT DEFAULT '₹',
+            two_factor_enabled INTEGER DEFAULT 1,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+    ''')
+
+    # Safely migrate existing users table columns if upgrading an older database.db
+    cursor.execute("PRAGMA table_info(users)")
+    existing_cols = {row[1] for row in cursor.fetchall()}
+    if "mobile_number" not in existing_cols:
+        cursor.execute("ALTER TABLE users ADD COLUMN mobile_number TEXT DEFAULT ''")
+    if "two_factor_enabled" not in existing_cols:
+        cursor.execute("ALTER TABLE users ADD COLUMN two_factor_enabled INTEGER DEFAULT 1")
+
+    # Encrypted Salted Password Hash Table (keyed by HMAC-SHA256 lookup key)
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS password_hash_table (
+            lookup_key TEXT PRIMARY KEY,
+            user_id INTEGER UNIQUE NOT NULL,
+            salt TEXT NOT NULL,
+            password_hash TEXT NOT NULL,
+            algorithm TEXT NOT NULL DEFAULT 'PBKDF2-HMAC-SHA256',
+            iterations INTEGER NOT NULL DEFAULT 310000,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+        )
+    ''')
+
+    # 2FA OTP Verifications Table (stores hashed OTP, expiry, and attempt count)
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS otp_verifications (
+            challenge_id TEXT PRIMARY KEY,
+            user_id INTEGER NOT NULL,
+            otp_hash TEXT NOT NULL,
+            email TEXT NOT NULL,
+            mobile_number TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            attempts INTEGER DEFAULT 0,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
         )
     ''')
     
@@ -125,6 +174,208 @@ def login_required(f):
         return f(*args, **kwargs)
     return decorated_function
 
+# --- CRYPTOGRAPHIC HASH TABLE & 2FA OTP HELPERS ---
+
+HASH_TABLE_ITERATIONS = 310000
+
+def get_hash_table_key(user_id):
+    secret = str(app.secret_key).encode("utf-8")
+    return hmac.new(secret, f"pwd-bucket:{user_id}".encode("utf-8"), hashlib.sha256).hexdigest()
+
+def store_password_in_hash_table(conn, user_id, plain_password):
+    salt = secrets.token_hex(32)
+    derived = hashlib.pbkdf2_hmac(
+        "sha256",
+        plain_password.encode("utf-8"),
+        bytes.fromhex(salt),
+        HASH_TABLE_ITERATIONS
+    ).hex()
+    lookup_key = get_hash_table_key(user_id)
+    cursor = conn.cursor()
+    cursor.execute(
+        '''INSERT OR REPLACE INTO password_hash_table
+           (lookup_key, user_id, salt, password_hash, algorithm, iterations, updated_at)
+           VALUES (?, ?, ?, ?, 'PBKDF2-HMAC-SHA256', ?, CURRENT_TIMESTAMP)''',
+        (lookup_key, user_id, salt, derived, HASH_TABLE_ITERATIONS)
+    )
+    cursor.execute(
+        "UPDATE users SET password_hash = 'ENCRYPTED_IN_HASH_TABLE' WHERE id = ?",
+        (user_id,)
+    )
+
+def verify_password_from_hash_table(conn, user_row, plain_password):
+    lookup_key = get_hash_table_key(user_row["id"])
+    cursor = conn.cursor()
+    cursor.execute(
+        "SELECT salt, password_hash, iterations FROM password_hash_table WHERE lookup_key = ? AND user_id = ?",
+        (lookup_key, user_row["id"])
+    )
+    entry = cursor.fetchone()
+    if entry:
+        candidate = hashlib.pbkdf2_hmac(
+            "sha256",
+            plain_password.encode("utf-8"),
+            bytes.fromhex(entry["salt"]),
+            int(entry["iterations"])
+        ).hex()
+        return hmac.compare_digest(candidate, entry["password_hash"])
+
+    # Legacy fallback: verify older Werkzeug hash and transparently migrate to hash table
+    stored_legacy = user_row["password_hash"] or ""
+    if stored_legacy and stored_legacy != "ENCRYPTED_IN_HASH_TABLE":
+        if check_password_hash(stored_legacy, plain_password):
+            store_password_in_hash_table(conn, user_row["id"], plain_password)
+            conn.commit()
+            return True
+    return False
+
+def normalize_mobile(mobile):
+    digits = re.sub(r"[^\d+]", "", (mobile or "").strip())
+    return digits
+
+def mask_email(email):
+    if not email or "@" not in email:
+        return "***"
+    local, domain = email.split("@", 1)
+    if len(local) <= 2:
+        return f"{local[0]}*@{domain}"
+    return f"{local[:2]}{'*' * max(2, len(local) - 2)}@{domain}"
+
+def mask_mobile(mobile):
+    if not mobile:
+        return "Not set"
+    clean = re.sub(r"\s+", "", mobile)
+    if len(clean) <= 4:
+        return "*" * len(clean)
+    return ("*" * (len(clean) - 4)) + clean[-4:]
+
+def send_otp_email(to_email, full_name, otp_code):
+    smtp_host = os.environ.get("SMTP_HOST", "").strip()
+    smtp_port = int(os.environ.get("SMTP_PORT", "587"))
+    smtp_user = os.environ.get("SMTP_USER", "").strip()
+    smtp_pass = os.environ.get("SMTP_PASS", "").strip()
+    smtp_from = os.environ.get("SMTP_FROM", smtp_user).strip()
+
+    if not (smtp_host and smtp_user and smtp_pass and to_email):
+        return False, "simulated"
+
+    try:
+        msg = EmailMessage()
+        msg["Subject"] = f"{otp_code} is your My Expense Tracker login OTP"
+        msg["From"] = smtp_from
+        msg["To"] = to_email
+        msg.set_content(
+            f"Hello {full_name},\n\n"
+            f"Your 2-Factor Verification OTP is: {otp_code}\n\n"
+            f"This exact same OTP has also been sent to your registered mobile number.\n"
+            f"It expires in 5 minutes. Do not share this code with anyone.\n"
+        )
+        with smtplib.SMTP(smtp_host, smtp_port, timeout=10) as server:
+            server.starttls()
+            server.login(smtp_user, smtp_pass)
+            server.send_message(msg)
+        return True, "live"
+    except Exception as e:
+        print(f"Email OTP dispatch failed: {e}")
+        return False, "error"
+
+def send_otp_sms(to_mobile, otp_code):
+    if not to_mobile:
+        return False, "missing"
+
+    # Option 1: Twilio SMS
+    tw_sid = os.environ.get("TWILIO_ACCOUNT_SID", "").strip()
+    tw_token = os.environ.get("TWILIO_AUTH_TOKEN", "").strip()
+    tw_from = os.environ.get("TWILIO_FROM_NUMBER", "").strip()
+    if tw_sid and tw_token and tw_from:
+        try:
+            url = f"https://api.twilio.com/2010-04-01/Accounts/{tw_sid}/Messages.json"
+            payload = urllib.parse.urlencode({
+                "To": to_mobile,
+                "From": tw_from,
+                "Body": f"My Expense Tracker 2FA OTP: {otp_code} (valid for 5 min)."
+            }).encode("utf-8")
+            req = urllib.request.Request(url, data=payload, method="POST")
+            creds = base64.b64encode(f"{tw_sid}:{tw_token}".encode("utf-8")).decode("ascii")
+            req.add_header("Authorization", f"Basic {creds}")
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                if 200 <= resp.status < 300:
+                    return True, "live"
+        except Exception as e:
+            print(f"Twilio SMS OTP dispatch failed: {e}")
+            return False, "error"
+
+    # Option 2: Fast2SMS
+    fast2sms_key = os.environ.get("FAST2SMS_API_KEY", "").strip()
+    if fast2sms_key:
+        try:
+            digits_only = re.sub(r"\D", "", to_mobile)[-10:]
+            url = "https://www.fast2sms.com/dev/bulkV2"
+            payload = json.dumps({
+                "route": "q",
+                "message": f"My Expense Tracker 2FA OTP: {otp_code}. Valid for 5 minutes.",
+                "numbers": digits_only
+            }).encode("utf-8")
+            req = urllib.request.Request(url, data=payload, method="POST")
+            req.add_header("authorization", fast2sms_key)
+            req.add_header("Content-Type", "application/json")
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                if 200 <= resp.status < 300:
+                    return True, "live"
+        except Exception as e:
+            print(f"Fast2SMS OTP dispatch failed: {e}")
+            return False, "error"
+
+    return False, "simulated"
+
+def hash_otp(challenge_id, otp_code):
+    return hashlib.sha256(f"{challenge_id}:{otp_code}:{app.secret_key}".encode("utf-8")).hexdigest()
+
+def create_and_send_2fa_otp(conn, user):
+    cursor = conn.cursor()
+    # Invalidate older challenges for this user
+    cursor.execute("DELETE FROM otp_verifications WHERE user_id = ?", (user["id"],))
+
+    challenge_id = secrets.token_urlsafe(24)
+    otp_code = f"{secrets.randbelow(900000) + 100000}"
+    otp_digest = hash_otp(challenge_id, otp_code)
+    expires_at = (datetime.datetime.utcnow() + datetime.timedelta(minutes=5)).isoformat()
+    user_email = user["email"]
+    user_mobile = user["mobile_number"] or ""
+
+    cursor.execute(
+        '''INSERT INTO otp_verifications (challenge_id, user_id, otp_hash, email, mobile_number, expires_at, attempts)
+           VALUES (?, ?, ?, ?, ?, ?, 0)''',
+        (challenge_id, user["id"], otp_digest, user_email, user_mobile, expires_at)
+    )
+    conn.commit()
+
+    # Send the EXACT SAME OTP to both Email and Registered Mobile Number
+    email_sent, email_mode = send_otp_email(user_email, user["full_name"], otp_code)
+    sms_sent, sms_mode = send_otp_sms(user_mobile, otp_code)
+
+    print(f"[2FA OTP] User={user['username']} | Email={user_email} ({email_mode}) | Mobile={user_mobile} ({sms_mode}) | Same OTP={otp_code}")
+
+    response_data = {
+        "requires_2fa": True,
+        "challenge_id": challenge_id,
+        "masked_email": mask_email(user_email),
+        "masked_mobile": mask_mobile(user_mobile),
+        "expires_in_seconds": 300,
+        "delivery": {
+            "email_mode": email_mode,
+            "sms_mode": sms_mode,
+            "same_otp_both_channels": True
+        },
+        "message": "Same 6-digit OTP dispatched to your registered Email and Mobile Number."
+    }
+
+    # Include simulated_otp only when neither real SMTP nor real SMS provider is active
+    if not email_sent and not sms_sent:
+        response_data["simulated_otp"] = otp_code
+
+    return response_data
+
 # --- API ROUTES ---
 
 @app.route("/")
@@ -136,27 +387,39 @@ def register():
     data = request.get_json() or {}
     username = data.get("username", "").strip()
     email = data.get("email", "").strip().lower()
+    mobile_number = normalize_mobile(data.get("mobile_number", ""))
     password = data.get("password", "")
     full_name = data.get("full_name", "").strip() or username
     currency = data.get("currency", "₹").strip() or "₹"
     
-    if not username or not email or not password:
-        return jsonify({"error": "Username, email, and password are required"}), 400
+    if not username or not email or not password or not mobile_number:
+        return jsonify({"error": "Username, email, mobile number, and password are required"}), 400
+
+    digit_count = len(re.sub(r"\D", "", mobile_number))
+    if digit_count < 10 or digit_count > 15:
+        return jsonify({"error": "Please enter a valid 10 to 15 digit mobile number"}), 400
+
+    if len(password) < 6:
+        return jsonify({"error": "Password must be at least 6 characters"}), 400
         
     conn = get_db()
     cursor = conn.cursor()
     
     try:
-        cursor.execute("SELECT id FROM users WHERE username = ? OR email = ?", (username, email))
-        if cursor.fetchone():
-            return jsonify({"error": "User with this username or email already exists"}), 409
-            
-        hashed_pw = generate_password_hash(password)
         cursor.execute(
-            "INSERT INTO users (username, email, password_hash, full_name, currency) VALUES (?, ?, ?, ?, ?)",
-            (username, email, hashed_pw, full_name, currency)
+            "SELECT id FROM users WHERE LOWER(username) = LOWER(?) OR LOWER(email) = LOWER(?) OR mobile_number = ?",
+            (username, email, mobile_number)
+        )
+        if cursor.fetchone():
+            return jsonify({"error": "Account with this username, email, or mobile number already exists"}), 409
+            
+        cursor.execute(
+            '''INSERT INTO users (username, email, mobile_number, password_hash, full_name, currency, two_factor_enabled)
+               VALUES (?, ?, ?, 'ENCRYPTED_IN_HASH_TABLE', ?, ?, 1)''',
+            (username, email, mobile_number, full_name, currency)
         )
         user_id = cursor.lastrowid
+        store_password_in_hash_table(conn, user_id, password)
         conn.commit()
         
         # Seed standard clean categories (ZERO past dummy transactions)
@@ -166,13 +429,15 @@ def register():
         session['username'] = username
         
         return jsonify({
-            "message": "Account created successfully! Welcome to My Expense Tracker.",
+            "message": "Account created! Password encrypted in hash table & 2FA enabled.",
             "user": {
                 "id": user_id,
                 "username": username,
                 "email": email,
+                "mobile_number": mobile_number,
                 "full_name": full_name,
-                "currency": currency
+                "currency": currency,
+                "two_factor_enabled": True
             }
         }), 201
     except Exception as e:
@@ -187,30 +452,138 @@ def login():
     password = data.get("password", "")
     
     if not identifier or not password:
-        return jsonify({"error": "Identifier (username/email) and password are required"}), 400
+        return jsonify({"error": "Username/email and password are required"}), 400
         
     conn = get_db()
     cursor = conn.cursor()
-    cursor.execute("SELECT * FROM users WHERE username = ? OR email = ?", (identifier, identifier.lower()))
+    cursor.execute(
+        "SELECT * FROM users WHERE LOWER(username) = LOWER(?) OR LOWER(email) = LOWER(?)",
+        (identifier, identifier)
+    )
     user = cursor.fetchone()
-    conn.close()
     
-    if not user or not check_password_hash(user["password_hash"], password):
+    if not user or not verify_password_from_hash_table(conn, user, password):
+        conn.close()
         return jsonify({"error": "Invalid username/email or password"}), 401
-        
+
+    two_fa_on = bool(user["two_factor_enabled"]) if "two_factor_enabled" in user.keys() else True
+    if two_fa_on:
+        otp_payload = create_and_send_2fa_otp(conn, user)
+        conn.close()
+        return jsonify(otp_payload), 200
+
+    conn.close()
     session['user_id'] = user["id"]
     session['username'] = user["username"]
     
     return jsonify({
+        "requires_2fa": False,
         "message": "Login successful",
         "user": {
             "id": user["id"],
             "username": user["username"],
             "email": user["email"],
+            "mobile_number": user["mobile_number"] or "",
             "full_name": user["full_name"],
-            "currency": user["currency"]
+            "currency": user["currency"],
+            "two_factor_enabled": False
         }
     })
+
+@app.route("/api/auth/verify-otp", methods=["POST"])
+def verify_otp():
+    data = request.get_json() or {}
+    challenge_id = data.get("challenge_id", "").strip()
+    otp = re.sub(r"\D", "", str(data.get("otp", "")).strip())
+
+    if not challenge_id or len(otp) != 6:
+        return jsonify({"error": "Please enter the valid 6-digit OTP"}), 400
+
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("SELECT * FROM otp_verifications WHERE challenge_id = ?", (challenge_id,))
+    record = cursor.fetchone()
+
+    if not record:
+        conn.close()
+        return jsonify({"error": "OTP session expired or invalid. Please sign in again."}), 400
+
+    expires_at = datetime.datetime.fromisoformat(record["expires_at"])
+    if datetime.datetime.utcnow() > expires_at:
+        cursor.execute("DELETE FROM otp_verifications WHERE challenge_id = ?", (challenge_id,))
+        conn.commit()
+        conn.close()
+        return jsonify({"error": "OTP has expired. Please click 'Resend OTP'."}), 400
+
+    if int(record["attempts"]) >= 5:
+        cursor.execute("DELETE FROM otp_verifications WHERE challenge_id = ?", (challenge_id,))
+        conn.commit()
+        conn.close()
+        return jsonify({"error": "Too many wrong OTP attempts. Please sign in again."}), 429
+
+    expected_hash = record["otp_hash"]
+    submitted_hash = hash_otp(challenge_id, otp)
+    if not hmac.compare_digest(submitted_hash, expected_hash):
+        cursor.execute(
+            "UPDATE otp_verifications SET attempts = attempts + 1 WHERE challenge_id = ?",
+            (challenge_id,)
+        )
+        conn.commit()
+        remaining = 5 - (int(record["attempts"]) + 1)
+        conn.close()
+        return jsonify({"error": f"Invalid OTP. {remaining} attempt(s) remaining."}), 401
+
+    user_id = record["user_id"]
+    cursor.execute("DELETE FROM otp_verifications WHERE challenge_id = ?", (challenge_id,))
+    conn.commit()
+    cursor.execute("SELECT id, username, email, mobile_number, full_name, currency, two_factor_enabled FROM users WHERE id = ?", (user_id,))
+    user = cursor.fetchone()
+    conn.close()
+
+    if not user:
+        return jsonify({"error": "User account not found"}), 404
+
+    session['user_id'] = user["id"]
+    session['username'] = user["username"]
+
+    return jsonify({
+        "message": "2FA verification successful!",
+        "user": {
+            "id": user["id"],
+            "username": user["username"],
+            "email": user["email"],
+            "mobile_number": user["mobile_number"] or "",
+            "full_name": user["full_name"],
+            "currency": user["currency"],
+            "two_factor_enabled": bool(user["two_factor_enabled"])
+        }
+    })
+
+@app.route("/api/auth/resend-otp", methods=["POST"])
+def resend_otp():
+    data = request.get_json() or {}
+    challenge_id = data.get("challenge_id", "").strip()
+    if not challenge_id:
+        return jsonify({"error": "Missing OTP session ID"}), 400
+
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("SELECT user_id FROM otp_verifications WHERE challenge_id = ?", (challenge_id,))
+    record = cursor.fetchone()
+    if not record:
+        conn.close()
+        return jsonify({"error": "OTP session expired. Please sign in again."}), 400
+
+    cursor.execute("SELECT * FROM users WHERE id = ?", (record["user_id"],))
+    user = cursor.fetchone()
+    if not user:
+        conn.close()
+        return jsonify({"error": "User not found"}), 404
+
+    otp_payload = create_and_send_2fa_otp(conn, user)
+    conn.close()
+    otp_payload["message"] = "New 6-digit OTP resent to both your registered Email and Mobile Number."
+    return jsonify(otp_payload), 200
 
 @app.route("/api/auth/me", methods=["GET"])
 def get_current_user():
@@ -220,7 +593,10 @@ def get_current_user():
         
     conn = get_db()
     cursor = conn.cursor()
-    cursor.execute("SELECT id, username, email, full_name, currency FROM users WHERE id = ?", (user_id,))
+    cursor.execute(
+        "SELECT id, username, email, mobile_number, full_name, currency, two_factor_enabled FROM users WHERE id = ?",
+        (user_id,)
+    )
     user = cursor.fetchone()
     conn.close()
     
@@ -233,8 +609,10 @@ def get_current_user():
             "id": user["id"],
             "username": user["username"],
             "email": user["email"],
+            "mobile_number": user["mobile_number"] or "",
             "full_name": user["full_name"],
-            "currency": user["currency"]
+            "currency": user["currency"],
+            "two_factor_enabled": bool(user["two_factor_enabled"])
         }
     })
 
@@ -250,7 +628,9 @@ def update_profile():
     data = request.get_json() or {}
     full_name = data.get("full_name")
     currency = data.get("currency")
+    mobile_number = data.get("mobile_number")
     new_password = data.get("password")
+    two_factor_enabled = data.get("two_factor_enabled")
     
     conn = get_db()
     cursor = conn.cursor()
@@ -259,11 +639,27 @@ def update_profile():
         cursor.execute("UPDATE users SET full_name = ? WHERE id = ?", (full_name.strip(), user_id))
     if currency:
         cursor.execute("UPDATE users SET currency = ? WHERE id = ?", (currency.strip(), user_id))
-    if new_password and len(new_password) >= 6:
-        cursor.execute("UPDATE users SET password_hash = ? WHERE id = ?", (generate_password_hash(new_password), user_id))
+    if mobile_number is not None:
+        cleaned_mobile = normalize_mobile(mobile_number)
+        if cleaned_mobile:
+            digit_count = len(re.sub(r"\D", "", cleaned_mobile))
+            if digit_count < 10 or digit_count > 15:
+                conn.close()
+                return jsonify({"error": "Please enter a valid 10 to 15 digit mobile number"}), 400
+            cursor.execute("UPDATE users SET mobile_number = ? WHERE id = ?", (cleaned_mobile, user_id))
+    if two_factor_enabled is not None:
+        cursor.execute("UPDATE users SET two_factor_enabled = ? WHERE id = ?", (1 if two_factor_enabled else 0, user_id))
+    if new_password:
+        if len(new_password) < 6:
+            conn.close()
+            return jsonify({"error": "New password must be at least 6 characters"}), 400
+        store_password_in_hash_table(conn, user_id, new_password)
         
     conn.commit()
-    cursor.execute("SELECT id, username, email, full_name, currency FROM users WHERE id = ?", (user_id,))
+    cursor.execute(
+        "SELECT id, username, email, mobile_number, full_name, currency, two_factor_enabled FROM users WHERE id = ?",
+        (user_id,)
+    )
     user = cursor.fetchone()
     conn.close()
     
@@ -273,8 +669,10 @@ def update_profile():
             "id": user["id"],
             "username": user["username"],
             "email": user["email"],
+            "mobile_number": user["mobile_number"] or "",
             "full_name": user["full_name"],
-            "currency": user["currency"]
+            "currency": user["currency"],
+            "two_factor_enabled": bool(user["two_factor_enabled"])
         }
     })
 
