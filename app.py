@@ -25,7 +25,7 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib import colors
 from reportlab.pdfgen import canvas
 
-app = Flask(__name__, static_folder="static", template_folder="static")
+app = Flask(__name__, static_folder="static", static_url_path="", template_folder="static")
 app.secret_key = os.environ.get("SECRET_KEY", "expense-tracker-secret-key-992384")
 if os.environ.get("RENDER"):
     app.config["SESSION_COOKIE_SAMESITE"] = "None"
@@ -1622,8 +1622,9 @@ def export_pdf():
         response.headers["Content-Disposition"] = f"inline; filename={filename}"
     return response
 
+init_db()
+
 if __name__ == "__main__":
-    init_db()
     port = int(os.environ.get("PORT", 5000))
     print(f"Server starting on http://localhost:{port}")
     app.run(host="0.0.0.0", port=port, debug=True)
