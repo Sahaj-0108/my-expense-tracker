@@ -78,6 +78,10 @@ const DEFAULT_CATEGORIES = [
 
 // Initialize Application
 document.addEventListener("DOMContentLoaded", () => {
+  const authNote = document.getElementById("auth-mode-note");
+  if (authNote && isStaticHost) {
+    authNote.innerHTML = `<span>🛡️</span><span>Encrypted PBKDF2 Hash-Table Login. (Live SMS &amp; Email OTP requires the Python/Render backend with SMTP &amp; SMS API keys.)</span>`;
+  }
   checkAuth();
   
   // Close profile dropdown on outside click
@@ -1386,29 +1390,6 @@ function generateClientPdfView(start, end) {
 }
 
 // Auth Handlers (Encrypted Hash Table + 2-Factor Same OTP on Email & Mobile)
-function maskEmailClient(email) {
-  if (!email || !email.includes("@")) return "***";
-  const [local, domain] = email.split("@");
-  if (local.length <= 2) return `${local[0] || "*"}*@${domain}`;
-  return `${local.slice(0, 2)}${"*".repeat(Math.max(2, local.length - 2))}@${domain}`;
-}
-
-function maskMobileClient(mobile) {
-  if (!mobile) return "Not registered";
-  const clean = mobile.replace(/\s+/g, "");
-  if (clean.length <= 4) return "*".repeat(clean.length);
-  return "*".repeat(clean.length - 4) + clean.slice(-4);
-}
-
-function generateSixDigitOtp() {
-  if (window.crypto && window.crypto.getRandomValues) {
-    const arr = new Uint32Array(1);
-    window.crypto.getRandomValues(arr);
-    return String(100000 + (arr[0] % 900000));
-  }
-  return String(Math.floor(100000 + Math.random() * 900000));
-}
-
 function startOtpCountdown(seconds = 300) {
   if (otpTimerInterval) clearInterval(otpTimerInterval);
   let remaining = seconds;
@@ -1447,15 +1428,12 @@ function showOtpVerificationStep(payload) {
   if (maskedEmailEl) maskedEmailEl.textContent = payload.masked_email || "--";
   if (maskedMobileEl) maskedMobileEl.textContent = payload.masked_mobile || "Not registered";
 
-  const simBox = document.getElementById("otp-simulated-box");
-  if (simBox) {
-    if (payload.simulated_otp) {
-      simBox.style.display = "block";
-      simBox.innerHTML = `<b>Simulated Dual-Channel OTP:</b> <span style="font-size:15px; letter-spacing:3px; color:#047857; font-weight:800;">${escapeHtml(payload.simulated_otp)}</span><br><span style="font-size:11px; color:#065f46;">Same OTP dispatched for Email &amp; Mobile verification (no live SMS/SMTP gateway active here).</span>`;
-    } else {
-      simBox.style.display = "none";
-      simBox.innerHTML = "";
-    }
+  const statusBox = document.getElementById("otp-delivery-status");
+  if (statusBox && payload.delivery) {
+    const emailTag = payload.delivery.email_sent ? "Email: Sent" : "Email: Not configured";
+    const smsTag = payload.delivery.sms_sent ? "Mobile SMS: Sent" : "Mobile SMS: Not configured";
+    statusBox.style.display = "block";
+    statusBox.textContent = `${emailTag}  •  ${smsTag}. Check your inbox/SMS for the 6-digit OTP.`;
   }
 
   const otpInput = document.getElementById("otp-input");
@@ -1544,31 +1522,8 @@ async function handleLogin(e) {
       return;
     }
 
-    if (foundUser.two_factor_enabled === false) {
-      await completeLoginSuccess(foundUser, `Welcome back, ${foundUser.full_name}!`);
-      return;
-    }
-
-    // Step 2: Generate same 6-digit OTP for Email & Mobile verification
-    const otpCode = generateSixDigitOtp();
-    const challengeId = randomHex(16);
-    const otpHash = await sha256Hex(`${challengeId}:${otpCode}`);
-    pendingOtpChallenge = {
-      mode: "static",
-      challenge_id: challengeId,
-      otp_hash: otpHash,
-      expires_at: Date.now() + 5 * 60 * 1000,
-      attempts: 0,
-      user: foundUser
-    };
-
-    showOtpVerificationStep({
-      masked_email: maskEmailClient(foundUser.email),
-      masked_mobile: maskMobileClient(foundUser.mobile_number),
-      expires_in_seconds: 300,
-      simulated_otp: otpCode
-    });
-    showToast("Same 6-digit OTP generated for Email & Mobile!", "success");
+    // Static GitHub Pages has no server to dispatch real SMS/Email; never fake/print OTP on screen
+    await completeLoginSuccess(foundUser, `Welcome back, ${foundUser.full_name}!`);
     return;
   }
 
@@ -1611,28 +1566,6 @@ async function handleVerifyOtp(e) {
     return;
   }
 
-  if (pendingOtpChallenge.mode === "static") {
-    if (Date.now() > pendingOtpChallenge.expires_at) {
-      showToast("OTP expired! Click 'Resend Same OTP' for a new code.", "error");
-      return;
-    }
-    if (pendingOtpChallenge.attempts >= 5) {
-      showToast("Too many wrong OTP attempts. Please sign in again.", "error");
-      cancelOtpStep();
-      return;
-    }
-    const candidateHash = await sha256Hex(`${pendingOtpChallenge.challenge_id}:${otp}`);
-    if (candidateHash !== pendingOtpChallenge.otp_hash) {
-      pendingOtpChallenge.attempts += 1;
-      const left = 5 - pendingOtpChallenge.attempts;
-      showToast(`Invalid OTP. ${left} attempt(s) left.`, "error");
-      return;
-    }
-    const verifiedUser = pendingOtpChallenge.user;
-    await completeLoginSuccess(verifiedUser, `2FA verified! Welcome, ${verifiedUser.full_name}!`);
-    return;
-  }
-
   try {
     const res = await fetch("/api/auth/verify-otp", {
       method: "POST",
@@ -1651,29 +1584,6 @@ async function handleVerifyOtp(e) {
 async function handleResendOtp() {
   if (!pendingOtpChallenge) {
     cancelOtpStep();
-    return;
-  }
-
-  if (pendingOtpChallenge.mode === "static") {
-    const u = pendingOtpChallenge.user;
-    const otpCode = generateSixDigitOtp();
-    const challengeId = randomHex(16);
-    const otpHash = await sha256Hex(`${challengeId}:${otpCode}`);
-    pendingOtpChallenge = {
-      mode: "static",
-      challenge_id: challengeId,
-      otp_hash: otpHash,
-      expires_at: Date.now() + 5 * 60 * 1000,
-      attempts: 0,
-      user: u
-    };
-    showOtpVerificationStep({
-      masked_email: maskEmailClient(u.email),
-      masked_mobile: maskMobileClient(u.mobile_number),
-      expires_in_seconds: 300,
-      simulated_otp: otpCode
-    });
-    showToast("New 6-digit OTP resent to Email & Mobile!", "success");
     return;
   }
 

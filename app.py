@@ -27,7 +27,20 @@ from reportlab.pdfgen import canvas
 
 app = Flask(__name__, static_folder="static", template_folder="static")
 app.secret_key = os.environ.get("SECRET_KEY", "expense-tracker-secret-key-992384")
+if os.environ.get("RENDER"):
+    app.config["SESSION_COOKIE_SAMESITE"] = "None"
+    app.config["SESSION_COOKIE_SECURE"] = True
 DB_PATH = os.path.join(os.path.dirname(__file__), "database.db")
+
+@app.after_request
+def add_cors_headers(response):
+    origin = request.headers.get("Origin", "")
+    if origin.startswith("https://sahaj-0108.github.io") or origin.startswith("http://localhost") or origin.startswith("http://127.0.0.1"):
+        response.headers["Access-Control-Allow-Origin"] = origin
+        response.headers["Access-Control-Allow-Credentials"] = "true"
+        response.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization"
+        response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS"
+    return response
 
 # Helper function to get DB connection
 def get_db():
@@ -354,7 +367,22 @@ def create_and_send_2fa_otp(conn, user):
     email_sent, email_mode = send_otp_email(user_email, user["full_name"], otp_code)
     sms_sent, sms_mode = send_otp_sms(user_mobile, otp_code)
 
-    print(f"[2FA OTP] User={user['username']} | Email={user_email} ({email_mode}) | Mobile={user_mobile} ({sms_mode}) | Same OTP={otp_code}")
+    print(f"[2FA OTP] User={user['username']} | Email={user_email} ({email_mode}) | Mobile={user_mobile} ({sms_mode})")
+
+    # Never expose OTP on screen or in HTTP response; require real delivery via Email and/or SMS
+    if not email_sent and not sms_sent:
+        cursor.execute("DELETE FROM otp_verifications WHERE challenge_id = ?", (challenge_id,))
+        conn.commit()
+        return {
+            "error": "Live OTP delivery is not configured on this server. Set SMTP (Email) and Twilio/Fast2SMS (SMS) environment variables to send real OTPs to your Email and Mobile Number.",
+            "requires_2fa": True,
+            "delivery": {
+                "email_sent": False,
+                "sms_sent": False,
+                "email_mode": email_mode,
+                "sms_mode": sms_mode
+            }
+        }, 503
 
     response_data = {
         "requires_2fa": True,
@@ -363,18 +391,20 @@ def create_and_send_2fa_otp(conn, user):
         "masked_mobile": mask_mobile(user_mobile),
         "expires_in_seconds": 300,
         "delivery": {
+            "email_sent": email_sent,
+            "sms_sent": sms_sent,
             "email_mode": email_mode,
             "sms_mode": sms_mode,
             "same_otp_both_channels": True
         },
-        "message": "Same 6-digit OTP dispatched to your registered Email and Mobile Number."
+        "message": (
+            "Same 6-digit OTP sent to your registered Email and Mobile Number."
+            if (email_sent and sms_sent)
+            else ("6-digit OTP sent to your registered Email." if email_sent else "6-digit OTP sent to your registered Mobile Number.")
+        )
     }
 
-    # Include simulated_otp only when neither real SMTP nor real SMS provider is active
-    if not email_sent and not sms_sent:
-        response_data["simulated_otp"] = otp_code
-
-    return response_data
+    return response_data, 200
 
 # --- API ROUTES ---
 
@@ -468,9 +498,9 @@ def login():
 
     two_fa_on = bool(user["two_factor_enabled"]) if "two_factor_enabled" in user.keys() else True
     if two_fa_on:
-        otp_payload = create_and_send_2fa_otp(conn, user)
+        otp_payload, status_code = create_and_send_2fa_otp(conn, user)
         conn.close()
-        return jsonify(otp_payload), 200
+        return jsonify(otp_payload), status_code
 
     conn.close()
     session['user_id'] = user["id"]
@@ -580,10 +610,11 @@ def resend_otp():
         conn.close()
         return jsonify({"error": "User not found"}), 404
 
-    otp_payload = create_and_send_2fa_otp(conn, user)
+    otp_payload, status_code = create_and_send_2fa_otp(conn, user)
     conn.close()
-    otp_payload["message"] = "New 6-digit OTP resent to both your registered Email and Mobile Number."
-    return jsonify(otp_payload), 200
+    if status_code == 200:
+        otp_payload["message"] = "New 6-digit OTP resent to both your registered Email and Mobile Number."
+    return jsonify(otp_payload), status_code
 
 @app.route("/api/auth/me", methods=["GET"])
 def get_current_user():
