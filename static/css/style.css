@@ -1099,6 +1099,10 @@ body {
   border-radius: 20px;
   width: 100%;
   max-width: 480px;
+  max-height: calc(100vh - 24px);
+  max-height: calc(100dvh - 24px);
+  display: flex;
+  flex-direction: column;
   box-shadow: 0 20px 40px rgba(0, 0, 0, 0.18);
   overflow: hidden;
   transform: translateY(20px);
@@ -1107,6 +1111,12 @@ body {
 
 .modal-overlay.open .modal-card {
   transform: translateY(0);
+}
+
+.modal-header,
+.auth-modal-banner,
+.auth-tabs {
+  flex-shrink: 0;
 }
 
 .modal-header {
@@ -1138,6 +1148,9 @@ body {
 
 .modal-body {
   padding: 24px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  flex: 1;
 }
 
 .form-group {
@@ -1437,28 +1450,659 @@ body {
   box-shadow: 0 2px 8px rgba(92, 76, 230, 0.3);
 }
 
-/* RESPONSIVE BREAKPOINTS */
+/* RESPONSIVE BREAKPOINTS (Tablet, Mobile Vertical/Portrait & Horizontal/Landscape) */
 @media (max-width: 1024px) {
   .middle-row {
     grid-template-columns: 1fr;
   }
+  .metrics-row {
+    gap: 14px;
+  }
+  .metric-card {
+    padding: 18px;
+    gap: 14px;
+  }
 }
 
+/* Always show action icons clearly on touch screens */
+@media (hover: none), (max-width: 960px) {
+  .tx-row-actions {
+    opacity: 1;
+  }
+  .icon-action-btn {
+    padding: 7px;
+  }
+}
+
+/* Mobile Vertical (Portrait) & Small Screens */
 @media (max-width: 768px) {
   .app-container {
     flex-direction: column;
   }
   .sidebar {
     width: 100%;
-    padding: 16px;
+    padding: 12px 14px;
+    padding-left: max(14px, env(safe-area-inset-left));
+    padding-right: max(14px, env(safe-area-inset-right));
+    position: sticky;
+    top: 0;
+    z-index: 250;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+      "brand user"
+      "nav nav";
+    gap: 10px 12px;
+    align-items: center;
+    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.16);
   }
+  .brand-section {
+    grid-area: brand;
+    flex-direction: row;
+    align-items: center;
+    text-align: left;
+    margin-bottom: 0;
+    padding: 0;
+    gap: 10px;
+  }
+  .brand-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    margin-bottom: 0;
+    flex-shrink: 0;
+  }
+  .brand-icon svg {
+    width: 20px;
+    height: 20px;
+  }
+  .brand-name {
+    font-size: 15px;
+    line-height: 1.2;
+  }
+  .brand-name br {
+    display: none;
+  }
+  .sidebar-promo {
+    display: none;
+  }
+  .user-profile-section {
+    grid-area: user;
+    border-top: none;
+    padding-top: 0;
+  }
+  .user-card {
+    padding: 4px 8px;
+    gap: 8px;
+    background: rgba(255, 255, 255, 0.08);
+  }
+  .user-avatar {
+    width: 30px;
+    height: 30px;
+    font-size: 13px;
+  }
+  .user-name {
+    max-width: 96px;
+    font-size: 12.5px;
+  }
+  .profile-dropdown {
+    bottom: auto;
+    top: calc(100% + 8px);
+    left: auto;
+    right: 0;
+    min-width: 175px;
+  }
+  .nav-menu {
+    grid-area: nav;
+    flex-direction: row;
+    overflow-x: auto;
+    gap: 6px;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .nav-menu::-webkit-scrollbar {
+    display: none;
+  }
+  .nav-item {
+    width: auto;
+    flex-shrink: 0;
+  }
+  .nav-link {
+    padding: 8px 12px;
+    gap: 7px;
+    font-size: 12.5px;
+    border-radius: 10px;
+    white-space: nowrap;
+    background: rgba(255, 255, 255, 0.05);
+  }
+  .nav-link svg {
+    width: 16px;
+    height: 16px;
+  }
+  .nav-icon {
+    width: 16px;
+    height: 16px;
+  }
+
+  .main-content {
+    padding: 16px 14px;
+    padding-left: max(14px, env(safe-area-inset-left));
+    padding-right: max(14px, env(safe-area-inset-right));
+    max-height: none;
+    overflow-y: visible;
+  }
+  .dashboard-header {
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  .header-title {
+    font-size: 19px;
+  }
+  .month-dropdown-btn {
+    padding: 7px 14px;
+    font-size: 13px;
+  }
+
+  .month-pills-bar {
+    padding: 5px 8px;
+    margin-bottom: 16px;
+    border-radius: 18px;
+  }
+  .pills-track {
+    justify-content: flex-start;
+    gap: 6px;
+  }
+  .month-pill {
+    padding: 7px 14px;
+    font-size: 12.5px;
+  }
+
   .metrics-row {
     grid-template-columns: 1fr;
+    gap: 12px;
+    margin-bottom: 16px;
   }
-  .main-content {
+  .metric-card {
     padding: 16px;
+    gap: 14px;
+  }
+  .metric-icon-box {
+    width: 44px;
+    height: 44px;
+    border-radius: 13px;
+  }
+  .metric-amount {
+    font-size: 22px;
+  }
+
+  .middle-row {
+    gap: 16px;
+    margin-bottom: 16px;
+  }
+  .dashboard-panel,
+  .transactions-panel {
+    padding: 16px;
+  }
+  .panel-header {
+    margin-bottom: 14px;
   }
   .category-content-box {
     flex-direction: column;
+    gap: 16px;
+  }
+  .chart-wrapper {
+    width: 170px;
+    height: 170px;
+  }
+  .category-legend-list {
+    width: 100%;
+    max-height: 220px;
+  }
+  .date-pill-display {
+    font-size: 16px;
+    padding: 10px;
+  }
+  .date-subcard {
+    padding: 12px;
+    gap: 10px;
+  }
+  .date-subcard-amount {
+    font-size: 15.5px;
+  }
+
+  .transactions-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  .search-and-actions {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .search-box {
+    flex: 1 1 100%;
+  }
+  .search-input,
+  .search-input:focus {
+    width: 100%;
+  }
+  .action-btn-sm {
+    flex: 1;
+    justify-content: center;
+    min-height: 40px;
+  }
+
+  .pagination-container {
+    flex-direction: column;
+    gap: 10px;
+    align-items: center;
+    text-align: center;
+  }
+  .page-btn {
+    width: 36px;
+    height: 36px;
+  }
+
+  .modal-header {
+    padding: 14px 18px;
+  }
+  .modal-body {
+    padding: 16px 18px;
+  }
+  .toast {
+    left: 14px;
+    right: 14px;
+    bottom: 14px;
+    justify-content: center;
+  }
+}
+
+/* Portrait Mobile Card Table (no awkward horizontal table scrolling when holding phone vertically) */
+@media (max-width: 640px) and (orientation: portrait) {
+  .transactions-table {
+    display: block;
+    width: 100%;
+  }
+  .transactions-table thead {
+    display: none;
+  }
+  .transactions-table tbody {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 100%;
+  }
+  .transactions-table tbody tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+      "date amount"
+      "desc desc"
+      "acct method"
+      "bal actions";
+    gap: 6px 10px;
+    align-items: center;
+    background: #ffffff;
+    border: 1px solid var(--border-color);
+    border-radius: 14px;
+    padding: 12px 14px;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+  }
+  .transactions-table tbody tr.tx-empty-row {
+    display: block;
+    text-align: center;
+  }
+  .transactions-table tbody tr.tx-empty-row td {
+    display: block;
+    padding: 24px 12px;
+  }
+  .transactions-table td {
+    border-bottom: none;
+    padding: 0;
+  }
+  .transactions-table td.tx-cat-col {
+    display: none;
+  }
+  .transactions-table td.tx-date {
+    grid-area: date;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  .transactions-table td.tx-amount-col {
+    grid-area: amount;
+    text-align: right;
+  }
+  .transactions-table td.tx-amount-col .tx-amount {
+    font-size: 15px;
+  }
+  .transactions-table td.tx-desc {
+    grid-area: desc;
+    padding: 2px 0 4px;
+  }
+  .transactions-table td.tx-acct-col {
+    grid-area: acct;
+  }
+  .transactions-table td.tx-method-col {
+    grid-area: method;
+    justify-self: end;
+    font-size: 12.5px;
+  }
+  .transactions-table td.tx-balance {
+    grid-area: bal;
+    font-size: 12.5px;
+    padding-top: 8px;
+    margin-top: 2px;
+    border-top: 1px dashed #e2e8f0;
+  }
+  .transactions-table td.tx-balance::before {
+    content: "Balance: ";
+    font-weight: 500;
+    color: var(--text-muted);
+  }
+  .transactions-table td.tx-actions-col {
+    grid-area: actions;
+    justify-self: stretch;
+    display: flex;
+    justify-content: flex-end;
+    padding-top: 6px;
+    margin-top: 2px;
+    border-top: 1px dashed #e2e8f0;
+  }
+  .form-row {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+}
+
+/* Mobile Horizontal (Landscape) Optimization */
+@media (max-width: 960px) and (max-height: 540px) and (orientation: landscape) {
+  .app-container {
+    flex-direction: column;
+  }
+  .sidebar {
+    width: 100%;
+    padding: 8px 14px;
+    padding-left: max(14px, env(safe-area-inset-left));
+    padding-right: max(14px, env(safe-area-inset-right));
+    position: sticky;
+    top: 0;
+    z-index: 250;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.16);
+  }
+  .brand-section {
+    flex-direction: row;
+    align-items: center;
+    text-align: left;
+    margin-bottom: 0;
+    padding: 0;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .brand-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    margin-bottom: 0;
+  }
+  .brand-icon svg {
+    width: 18px;
+    height: 18px;
+  }
+  .brand-name {
+    font-size: 13.5px;
+    line-height: 1.15;
+  }
+  .brand-name br {
+    display: none;
+  }
+  .sidebar-promo {
+    display: none;
+  }
+  .nav-menu {
+    flex-direction: row;
+    flex-grow: 1;
+    overflow-x: auto;
+    gap: 5px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .nav-menu::-webkit-scrollbar {
+    display: none;
+  }
+  .nav-item {
+    width: auto;
+    flex-shrink: 0;
+  }
+  .nav-link {
+    padding: 6px 10px;
+    font-size: 12px;
+    gap: 6px;
+    border-radius: 9px;
+    white-space: nowrap;
+    background: rgba(255, 255, 255, 0.05);
+  }
+  .nav-icon,
+  .nav-link svg {
+    width: 15px;
+    height: 15px;
+  }
+  .user-profile-section {
+    border-top: none;
+    padding-top: 0;
+    flex-shrink: 0;
+  }
+  .user-card {
+    padding: 3px 7px;
+    gap: 6px;
+    background: rgba(255, 255, 255, 0.08);
+  }
+  .user-avatar {
+    width: 28px;
+    height: 28px;
+    font-size: 12px;
+  }
+  .user-name {
+    max-width: 78px;
+    font-size: 12px;
+  }
+  .profile-dropdown {
+    bottom: auto;
+    top: calc(100% + 8px);
+    left: auto;
+    right: 0;
+    min-width: 170px;
+  }
+
+  .main-content {
+    padding: 12px 16px;
+    padding-left: max(16px, env(safe-area-inset-left));
+    padding-right: max(16px, env(safe-area-inset-right));
+    max-height: none;
+    overflow-y: visible;
+  }
+  .dashboard-header {
+    margin-bottom: 12px;
+  }
+  .header-title {
+    font-size: 18px;
+  }
+  .month-pills-bar {
+    padding: 4px 8px;
+    margin-bottom: 12px;
+  }
+  .pills-track {
+    justify-content: flex-start;
+  }
+  .month-pill {
+    padding: 6px 12px;
+    font-size: 12px;
+  }
+
+  /* Use wide horizontal space for 3 metric cards side-by-side */
+  .metrics-row {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .metric-card {
+    padding: 12px;
+    gap: 10px;
+    border-radius: 14px;
+  }
+  .metric-icon-box {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+  }
+  .metric-icon-box svg {
+    width: 18px;
+    height: 18px;
+  }
+  .metric-label {
+    font-size: 11px;
+  }
+  .metric-amount {
+    font-size: 17px;
+  }
+  .metric-sublabel {
+    font-size: 10.5px;
+  }
+  .account-pill {
+    font-size: 10px;
+    padding: 2px 6px;
+  }
+
+  /* Keep middle panels side-by-side in landscape */
+  .middle-row {
+    grid-template-columns: 1.2fr 1fr;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+  .dashboard-panel,
+  .transactions-panel {
+    padding: 14px;
+  }
+  .category-content-box {
+    flex-direction: row;
+    gap: 12px;
+  }
+  .chart-wrapper {
+    width: 130px;
+    height: 130px;
+  }
+  .donut-amount {
+    font-size: 13px;
+  }
+  .category-legend-item {
+    font-size: 11.5px;
+  }
+  .category-item-right {
+    gap: 8px;
+  }
+  .date-pill-display {
+    font-size: 14.5px;
+    padding: 9px;
+  }
+  .date-subcard {
+    padding: 10px;
+    gap: 8px;
+  }
+  .date-subcard-icon {
+    width: 30px;
+    height: 30px;
+    font-size: 13px;
+  }
+  .date-subcard-amount {
+    font-size: 14px;
+  }
+
+  /* Compact table for wide landscape view */
+  .transactions-header {
+    flex-direction: row;
+    align-items: center;
+    margin-bottom: 12px;
+  }
+  .search-and-actions {
+    width: auto;
+    flex-wrap: nowrap;
+  }
+  .search-box {
+    flex: initial;
+  }
+  .search-input,
+  .search-input:focus {
+    width: 180px;
+  }
+  .action-btn-sm {
+    flex: initial;
+    min-height: 36px;
+    padding: 7px 11px;
+    font-size: 12px;
+  }
+  .transactions-table {
+    display: table;
+  }
+  .transactions-table th,
+  .transactions-table td {
+    padding: 9px 10px;
+    font-size: 12px;
+  }
+  .pagination-container {
+    flex-direction: row;
+    justify-content: space-between;
+    text-align: left;
+  }
+
+  /* Compact Modals for short landscape height */
+  .modal-overlay {
+    padding: 8px;
+  }
+  .modal-card {
+    max-height: calc(100dvh - 16px);
+    max-width: 540px;
+  }
+  .modal-header {
+    padding: 10px 16px;
+  }
+  .modal-body {
+    padding: 12px 16px;
+  }
+  .form-group {
+    margin-bottom: 10px;
+  }
+  .form-row {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .auth-modal-banner {
+    padding: 10px 16px 8px !important;
+  }
+  .auth-modal-banner > div:first-of-type {
+    display: none !important;
+  }
+  .auth-tab {
+    padding: 9px;
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 680px) and (max-height: 540px) and (orientation: landscape) {
+  .brand-name {
+    display: none;
+  }
+  .user-name-box {
+    display: none;
+  }
+  .middle-row {
+    grid-template-columns: 1fr;
   }
 }

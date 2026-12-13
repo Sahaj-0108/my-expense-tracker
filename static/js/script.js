@@ -530,7 +530,7 @@ function renderTransactionsTable(transactions) {
   tbody.innerHTML = "";
 
   if (!transactions || transactions.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:30px; color:#94a3b8;">No transactions found for this period. Click <b>+ Add Transaction</b> to record one!</td></tr>`;
+    tbody.innerHTML = `<tr class="tx-empty-row"><td colspan="8" style="text-align:center; padding:30px; color:#94a3b8;">No transactions found for this period. Click <b>+ Add Transaction</b> to record one!</td></tr>`;
     return;
   }
 
@@ -559,25 +559,25 @@ function renderTransactionsTable(transactions) {
           ${tx.notes ? `<span style="font-size:11px; color:#64748b; font-style:italic;">• ${escapeHtml(tx.notes)}</span>` : ''}
         </div>
       </td>
-      <td>
+      <td class="tx-cat-col">
         <span class="tx-category-badge" style="background-color: ${catStyle.bg}; color: ${catStyle.text};">
           ${escapeHtml(tx.category)}
         </span>
       </td>
-      <td>${acctBadge}</td>
-      <td>
+      <td class="tx-acct-col">${acctBadge}</td>
+      <td class="tx-method-col">
         <div class="tx-type-cell">
           <span class="tx-type-icon">${methodIcon}</span>
           <span>${tx.payment_method}</span>
         </div>
       </td>
-      <td>
+      <td class="tx-amount-col">
         <span class="tx-amount ${amountClass}">
           ${amountSign}${formatAmount(Math.abs(tx.amount))}
         </span>
       </td>
       <td class="tx-balance ${Number(tx.balance_after) < 0 ? 'negative' : ''}">${formatAmount(tx.balance_after)}</td>
-      <td>
+      <td class="tx-actions-col">
         <div class="tx-row-actions">
           <button class="icon-action-btn" title="Edit" onclick="editTransaction(${JSON.stringify(tx).replace(/"/g, '&quot;')})">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -1372,14 +1372,26 @@ async function handleLogout() {
 
   document.getElementById("total-credit-display").textContent = "₹ 0";
   document.getElementById("total-debit-display").textContent = "₹ 0";
-  document.getElementById("net-balance-display").textContent = "₹ 0";
+  const netEl = document.getElementById("net-balance-display");
+  const netCard = document.querySelector(".metric-card.net");
+  if (netEl) {
+    netEl.textContent = "₹ 0";
+    netEl.classList.remove("negative");
+  }
+  if (netCard) netCard.classList.remove("negative");
   const subWallet = document.getElementById("sub-wallet-balance");
   const subBank = document.getElementById("sub-bank-balance");
-  if (subWallet) subWallet.textContent = "₹ 0";
-  if (subBank) subBank.textContent = "₹ 0";
+  if (subWallet) {
+    subWallet.textContent = "₹ 0";
+    subWallet.classList.remove("negative");
+  }
+  if (subBank) {
+    subBank.textContent = "₹ 0";
+    subBank.classList.remove("negative");
+  }
 
   const tbody = document.getElementById("transactions-tbody");
-  if (tbody) tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:30px; color:#94a3b8;">Please sign in to view and manage transactions.</td></tr>`;
+  if (tbody) tbody.innerHTML = `<tr class="tx-empty-row"><td colspan="8" style="text-align:center; padding:30px; color:#94a3b8;">Please sign in to view and manage transactions.</td></tr>`;
 
   if (chartInstance) {
     chartInstance.destroy();
